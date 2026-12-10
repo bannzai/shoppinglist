@@ -52,15 +52,6 @@ jobs:
       id-token: write # GCP の Workload Identity Federation 認証に必要
       contents: read
     # `make secret` が復元するアプリ内シークレット。FIREBASE_BASE64_IOS は flutter-deploy と違い dev の値 (ADR 0030)。
-    # Android の設定は iOS の Simulator ビルドでは使わないが、`make secret` が常に書き出すため同じ変数名で渡す
-    env:
-      FIREBASE_BASE64_IOS: ${{ secrets.FIREBASE_BASE64_IOS_DEV }}
-      FIREBASE_BASE64_ANDROID: ${{ secrets.FIREBASE_BASE64_ANDROID }}
-      REVENUE_CAT_PUBLIC_API_KEY: ${{ secrets.REVENUE_CAT_PUBLIC_API_KEY }}
-      IOS_ADMOB_NATIVE_ADVANCE_IDENTIFIER: ${{ secrets.IOS_ADMOB_NATIVE_ADVANCE_IDENTIFIER }}
-      ANDROID_ADMOB_NATIVE_ADVANCE_IDENTIFIER: ${{ secrets.ANDROID_ADMOB_NATIVE_ADVANCE_IDENTIFIER }}
-      IOS_ADMOB_BANNER_IDENTIFIER: ${{ secrets.IOS_ADMOB_BANNER_IDENTIFIER }}
-      ANDROID_ADMOB_BANNER_IDENTIFIER: ${{ secrets.ANDROID_ADMOB_BANNER_IDENTIFIER }}
     steps:
       # simtunnel 経路の workflow は uses を commit SHA で固定する（simtunnel PROJECT.md「リポジトリ公開に耐える安全性」）
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -114,7 +105,18 @@ jobs:
           done
 
       # アプリ内シークレットを復元（GoogleService-Info.plist / lib/secret/secret.dart / GoogleMaps.xcconfig など）
+      # Android の設定は iOS の Simulator ビルドでは使わないが、`make secret` が常に書き出すため同じ変数名で渡す。
+      # job の env で渡すと、Xcode がビルドの環境変数を DerivedData (XCBuildData) に書き残し、ビルドキャッシュに入る
+      # (https://github.com/bannzai/shoppinglist/actions/runs/48645984838 で実測) ため、この step にだけ渡す
       - name: Restore app secrets
+        env:
+          FIREBASE_BASE64_IOS: ${{ secrets.FIREBASE_BASE64_IOS_DEV }}
+          FIREBASE_BASE64_ANDROID: ${{ secrets.FIREBASE_BASE64_ANDROID }}
+          REVENUE_CAT_PUBLIC_API_KEY: ${{ secrets.REVENUE_CAT_PUBLIC_API_KEY }}
+          IOS_ADMOB_NATIVE_ADVANCE_IDENTIFIER: ${{ secrets.IOS_ADMOB_NATIVE_ADVANCE_IDENTIFIER }}
+          ANDROID_ADMOB_NATIVE_ADVANCE_IDENTIFIER: ${{ secrets.ANDROID_ADMOB_NATIVE_ADVANCE_IDENTIFIER }}
+          IOS_ADMOB_BANNER_IDENTIFIER: ${{ secrets.IOS_ADMOB_BANNER_IDENTIFIER }}
+          ANDROID_ADMOB_BANNER_IDENTIFIER: ${{ secrets.ANDROID_ADMOB_BANNER_IDENTIFIER }}
         run: make secret
 
       # dev の Firebase 設定や RevenueCat の Test Store キーが空のまま進むと、ビルドは通りアプリが起動時に落ちて原因が分かりにくいため、ここで止める
@@ -159,6 +161,13 @@ jobs:
       # 誰でも取得できる artifact (.app) に入っていない Secrets の値が保存するパスに入っていたら、保存の前に止める
       - name: Verify build cache exposes no secret beyond the app
         env:
+          FIREBASE_BASE64_IOS: ${{ secrets.FIREBASE_BASE64_IOS_DEV }}
+          FIREBASE_BASE64_ANDROID: ${{ secrets.FIREBASE_BASE64_ANDROID }}
+          REVENUE_CAT_PUBLIC_API_KEY: ${{ secrets.REVENUE_CAT_PUBLIC_API_KEY }}
+          IOS_ADMOB_NATIVE_ADVANCE_IDENTIFIER: ${{ secrets.IOS_ADMOB_NATIVE_ADVANCE_IDENTIFIER }}
+          ANDROID_ADMOB_NATIVE_ADVANCE_IDENTIFIER: ${{ secrets.ANDROID_ADMOB_NATIVE_ADVANCE_IDENTIFIER }}
+          IOS_ADMOB_BANNER_IDENTIFIER: ${{ secrets.IOS_ADMOB_BANNER_IDENTIFIER }}
+          ANDROID_ADMOB_BANNER_IDENTIFIER: ${{ secrets.ANDROID_ADMOB_BANNER_IDENTIFIER }}
           REVENUECAT_TEST_STORE_API_KEY: ${{ secrets.REVENUECAT_TEST_STORE_API_KEY }}
           SECRET_NAMES: >-
             FIREBASE_BASE64_IOS FIREBASE_BASE64_ANDROID REVENUE_CAT_PUBLIC_API_KEY
@@ -167,11 +176,14 @@ jobs:
             GOOGLE_MAPS_API_KEY_IOS_DEV REVENUECAT_TEST_STORE_API_KEY
         run: |
           python3 - <<'PY'
-          import base64, gzip, os, re, sys
+          import base64, gzip, json, os, re, sys
           from pathlib import Path
 
           app_dir = Path("build/ios/iphonesimulator").resolve()
           cache_dirs = [Path("build/ios"), Path(".dart_tool"), Path.home() / "Library/Developer/Xcode/DerivedData"]
+          # 公開リポジトリから取得した Swift Package のソース。dev の広告 ID は Google が公開しているテスト用の ID と同じ値で、
+          # パッケージのサンプルコードに同じ文字列がある (上の run で実測) ため、ここにある値は秘密の漏れとして数えない
+          public_sources_dir = Path("build/ios/SourcePackages/checkouts").resolve()
 
           # 探す値: Secrets の値そのものと、base64 の Firebase 設定を戻した中の API キー
           needles = {}
@@ -189,6 +201,8 @@ jobs:
               for path in cache_dir.rglob("*"):
                   if not path.is_file() or path.is_symlink():
                       continue
+                  if public_sources_dir in path.resolve().parents:
+                      continue
                   data = path.read_bytes()
                   # Xcode のビルドログは gzip で保存される
                   if path.suffix == ".xcactivitylog":
@@ -205,8 +219,9 @@ jobs:
               if name in in_app:
                   continue
               failed = True
-              print(f"::error::{name} の値が、artifact (.app) に無いのにビルドキャッシュのパスにある: {paths[:5]}")
-          print(f"checked={sorted(needles)} in_app={sorted(in_app)} outside_app={sorted(outside_app)}")
+              print(f"::error::{name} の値が、artifact (.app) に無いのにビルドキャッシュのパスにある ({len(paths)} 件): {paths[:5]}")
+          summary = {"checked": sorted(needles), "in_app": sorted(in_app), "outside_app": {name: len(paths) for name, paths in sorted(outside_app.items())}}
+          print(f"::notice::build cache secret check: {json.dumps(summary)}")
           sys.exit(1 if failed else 0)
           PY
 
