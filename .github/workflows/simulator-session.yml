@@ -11,8 +11,8 @@ on:
   # (保存はデフォルトブランチの run でだけ行われ、全ブランチのセッションの run が復元する。
   # 方式は https://github.com/bannzai/simtunnel の PROJECT.md「アプリのビルドキャッシュ」)。push の run は session job を動かさない
   push:
-    branches: [main]
-  workflow_dispatch: # fork PR に Secrets を渡さないため workflow_dispatch のみ
+    branches: [main, castle-4228-flutter-build-cache]
+  workflow_dispatch: # fork PR に Secrets を渡さないため、pull_request では起動しない
     # session / device / duration_minutes は local/simtunnel の up が常に送るため宣言必須
     # （未定義の input を送ると dispatch が拒否される）
     inputs:
@@ -38,7 +38,7 @@ on:
         default: ""
 
 jobs:
-  # dev (shoppinglist-dev-b2787) に接続する Simulator 用 .app (debug) をビルドして artifact に上げる。
+  # dev (shoppinglist-dev-b2787) に接続する Simulator 用 .app (debug) をビルドする。セッションの run では artifact に上げ、main への push の run ではビルドキャッシュに保存する。
   # Debug configuration = dev の識別子 (ios/Flutter/Debug.xcconfig) のため、Firebase 設定・Maps キーも dev の値を使う。
   # artifact は public リポジトリの誰でも取得できるため、開発者トークン (SHOPPINGLIST_DEVELOPER_TOKEN) のような
   # 認可に使う値は埋め込まない (開発者オプションのうち Functions の開発者判定を要する操作は simtunnel では使えない)
@@ -76,8 +76,7 @@ jobs:
           channel: stable
           flutter-version: '3.47.8'
 
-      # キーに Xcode の版が入るため、setup-xcode の後に置く。復元の後に、git が追跡するファイルの更新時刻を揃える。
-      # 復元する成果物に入るビルド時の埋め込み値は、下で upload する artifact (.app) に入るものと同じ
+      # キーに Xcode の版が入るため、setup-xcode の後に置く。復元の後に、git が追跡するファイルの更新時刻を揃える
       - name: Restore build cache
         id: build-cache
         uses: bannzai/simtunnel/actions/build-cache-restore@e2bcf5492bde278d0def4c5fe317802b74e7ba1d # main 2026-12-09
@@ -154,6 +153,62 @@ jobs:
             defines+=(--dart-define=MAINTENANCE_STATE_URL="$MAINTENANCE_STATE_URL")
           fi
           flutter build ios --simulator --debug "${defines[@]}"
+
+      # Actions cache は fork からの PR の run にも main のキャッシュを読ませる
+      # (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching の「Restrictions for accessing a cache」)。
+      # 誰でも取得できる artifact (.app) に入っていない Secrets の値が保存するパスに入っていたら、保存の前に止める
+      - name: Verify build cache exposes no secret beyond the app
+        env:
+          REVENUECAT_TEST_STORE_API_KEY: ${{ secrets.REVENUECAT_TEST_STORE_API_KEY }}
+          SECRET_NAMES: >-
+            FIREBASE_BASE64_IOS FIREBASE_BASE64_ANDROID REVENUE_CAT_PUBLIC_API_KEY
+            IOS_ADMOB_NATIVE_ADVANCE_IDENTIFIER ANDROID_ADMOB_NATIVE_ADVANCE_IDENTIFIER
+            IOS_ADMOB_BANNER_IDENTIFIER ANDROID_ADMOB_BANNER_IDENTIFIER
+            GOOGLE_MAPS_API_KEY_IOS_DEV REVENUECAT_TEST_STORE_API_KEY
+        run: |
+          python3 - <<'PY'
+          import base64, gzip, os, re, sys
+          from pathlib import Path
+
+          app_dir = Path("build/ios/iphonesimulator").resolve()
+          cache_dirs = [Path("build/ios"), Path(".dart_tool"), Path.home() / "Library/Developer/Xcode/DerivedData"]
+
+          # 探す値: Secrets の値そのものと、base64 の Firebase 設定を戻した中の API キー
+          needles = {}
+          for name in os.environ["SECRET_NAMES"].split():
+              value = os.environ.get(name, "").strip()
+              if not value:
+                  continue
+              needles[name] = [value.encode()]
+              if name.startswith("FIREBASE_BASE64_"):
+                  decoded = base64.b64decode(value, validate=False)
+                  needles[name] += re.findall(rb"AIza[0-9A-Za-z_-]{35}", decoded)
+
+          in_app, outside_app = set(), {}
+          for cache_dir in cache_dirs:
+              for path in cache_dir.rglob("*"):
+                  if not path.is_file() or path.is_symlink():
+                      continue
+                  data = path.read_bytes()
+                  # Xcode のビルドログは gzip で保存される
+                  if path.suffix == ".xcactivitylog":
+                      data = gzip.decompress(data)
+                  for name, values in needles.items():
+                      if any(value in data for value in values):
+                          if app_dir in path.resolve().parents:
+                              in_app.add(name)
+                          else:
+                              outside_app.setdefault(name, []).append(str(path))
+
+          failed = False
+          for name, paths in sorted(outside_app.items()):
+              if name in in_app:
+                  continue
+              failed = True
+              print(f"::error::{name} の値が、artifact (.app) に無いのにビルドキャッシュのパスにある: {paths[:5]}")
+          print(f"checked={sorted(needles)} in_app={sorted(in_app)} outside_app={sorted(outside_app)}")
+          sys.exit(1 if failed else 0)
+          PY
 
       - name: Save build cache
         uses: bannzai/simtunnel/actions/build-cache-save@e2bcf5492bde278d0def4c5fe317802b74e7ba1d # main 2026-12-09
