@@ -3,9 +3,15 @@
 # 使い方は AGENTS.md「テスト方針」の「動作確認 (UI・挙動)」
 name: simulator-session
 # run-name は local/simtunnel CLI が run を特定するキーのためこの形式を維持する
-run-name: "session=${{ inputs.session }} device=${{ inputs.device }}"
+# (main への push の run は inputs が無いため、セッションの run と区別できる名前にする)
+run-name: "${{ github.event_name == 'push' && 'build-cache (push)' || format('session={0} device={1}', inputs.session, inputs.device) }}"
 
 on:
+  # main でビルドした中間成果物を Actions cache に保存するため、main への push でも build job を動かす
+  # (保存はデフォルトブランチの run でだけ行われ、全ブランチのセッションの run が復元する。
+  # 方式は https://github.com/bannzai/simtunnel の PROJECT.md「アプリのビルドキャッシュ」)。push の run は session job を動かさない
+  push:
+    branches: [main]
   workflow_dispatch: # fork PR に Secrets を渡さないため workflow_dispatch のみ
     # session / device / duration_minutes は local/simtunnel の up が常に送るため宣言必須
     # （未定義の input を送ると dispatch が拒否される）
@@ -69,6 +75,18 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.47.8'
+
+      # キーに Xcode の版が入るため、setup-xcode の後に置く。復元の後に、git が追跡するファイルの更新時刻を揃える。
+      # 復元する成果物に入るビルド時の埋め込み値は、下で upload する artifact (.app) に入るものと同じ
+      - name: Restore build cache
+        id: build-cache
+        uses: bannzai/simtunnel/actions/build-cache-restore@e2bcf5492bde278d0def4c5fe317802b74e7ba1d # main 2026-12-09
+        with:
+          path: |
+            build/ios
+            .dart_tool
+            ~/Library/Developer/Xcode/DerivedData
+          key-prefix: shoppinglist-flutter-debug
 
       # 資格情報ファイルは $GITHUB_WORKSPACE 直下にできるため、ビルド成果物 (.app) には含まれない
       - name: Authenticate to GCP (dev)
@@ -137,7 +155,19 @@ jobs:
           fi
           flutter build ios --simulator --debug "${defines[@]}"
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Save build cache
+        uses: bannzai/simtunnel/actions/build-cache-save@e2bcf5492bde278d0def4c5fe317802b74e7ba1d # main 2026-12-09
+        with:
+          path: |
+            build/ios
+            .dart_tool
+            ~/Library/Developer/Xcode/DerivedData
+          key: ${{ steps.build-cache.outputs.key }}
+          cache-hit: ${{ steps.build-cache.outputs.cache-hit }}
+
+      # push の run は session job が無く artifact を使わないため、上げない
+      - if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: simulator-app
           path: build/ios/iphonesimulator # .app の親ディレクトリ（.app 直指定は中身が flatten される）
@@ -145,6 +175,7 @@ jobs:
 
   session:
     needs: build
+    if: github.event_name == 'workflow_dispatch'
     # id-token: write が必要なのは reusable workflow を呼ぶこの job だけのため、job 単位で最小権限にする
     permissions:
       id-token: write # Tailscale の OIDC (workload identity federation) 認証に必要
