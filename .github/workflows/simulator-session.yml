@@ -70,7 +70,7 @@ jobs:
       - name: Test build cache secret check
         run: python3 -I .github/scripts/test_verify_build_cache_secrets.py
 
-      # キーに Xcode の版が入るため、setup-xcode の後に置く。復元の後に、git が追跡するファイルの更新時刻を揃える
+      # キーに、この時点で選ばれている Xcode の版が入る。復元の後に、git が追跡するファイルの更新時刻を揃える
       - name: Restore build cache
         id: build-cache
         uses: bannzai/simtunnel/actions/build-cache-restore@e2bcf5492bde278d0def4c5fe317802b74e7ba1d # main 2026-12-09

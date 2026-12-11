@@ -43,7 +43,7 @@ def search_targets(secret_names):
             continue
         targets[name] = [value.encode()]
         if name.startswith("FIREBASE_BASE64_"):
-            targets[name] += re.findall(GOOGLE_API_KEY_PATTERN, base64.b64decode(value, validate=False))
+            targets[name] += re.findall(GOOGLE_API_KEY_PATTERN, base64.b64decode(value))
     return targets
 
 

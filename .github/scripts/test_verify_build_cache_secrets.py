@@ -143,6 +143,16 @@ class VerifyBuildCacheSecretsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("::error::FIREBASE_BASE64_ANDROID", result.stdout)
 
+    def test_string_one_character_shorter_than_api_key_inside_firebase_base64_is_not_searched(self):
+        """base64 を戻した中の、API キーの形より 1 文字短い文字列は探さない。"""
+        (self.derived_data / "build.db").write_text(FIREBASE_API_KEY[:-1])
+        self.assertEqual(self.run_check({"FIREBASE_BASE64_ANDROID": firebase_base64(FIREBASE_API_KEY[:-1] + ".")}).returncode, 0)
+
+    def test_api_key_inside_base64_of_other_name_is_not_searched(self):
+        """FIREBASE_BASE64_ で始まらない名前は、base64 を戻した中を探さない。"""
+        (self.derived_data / "build.db").write_text(FIREBASE_API_KEY)
+        self.assertEqual(self.run_check({"FIREBASE_IOS": firebase_base64(FIREBASE_API_KEY)}).returncode, 0)
+
     def test_firebase_base64_string_itself_is_searched(self):
         """FIREBASE_BASE64_ の名前は、base64 の文字列そのものも探す。"""
         (self.derived_data / "build.db").write_text(firebase_base64(FIREBASE_API_KEY))
@@ -225,6 +235,28 @@ class WorkflowTest(unittest.TestCase):
         check_index = next(index for index, step in enumerate(steps) if "verify-build-cache-secrets.py" in step)
         self.assertIn("if: github.event_name == 'push' || github.ref_name == github.event.repository.default_branch\n", steps[check_index])
         self.assertLess(check_index, next(index for index, step in enumerate(steps) if "build-cache-save@" in step))
+
+    def test_cache_is_restored_after_xcode_is_selected(self):
+        """復元の step は、Xcode を選ぶ step より後にある (キャッシュのキーに、選ばれている Xcode の版が入る)。"""
+        steps = re.split(r"\n      - ", WORKFLOW.read_text())
+        self.assertLess(
+            next(index for index, step in enumerate(steps) if "setup-xcode@" in step),
+            next(index for index, step in enumerate(steps) if "build-cache-restore@" in step),
+        )
+
+    def test_check_step_receives_every_value_it_is_told_to_search(self):
+        """検査の step の SECRET_NAMES は、その step の env に Secrets から渡す名前と、Secrets 以外から来る 2 つの名前に一致する。
+
+        Secrets 以外から来るのは、Secret Manager から取って job の環境に入れる GOOGLE_MAPS_API_KEY_IOS_DEV と、
+        runner が step の環境に入れる ACTIONS_ID_TOKEN_REQUEST_TOKEN。スクリプトは値が空の名前を探さないため、
+        名前だけあって値を渡していない Secrets があると、その値は検査されない。
+        """
+        check_step = next(step for step in re.split(r"\n      - ", WORKFLOW.read_text()) if "verify-build-cache-secrets.py" in step)
+        self.assertEqual(
+            set(re.search(r"SECRET_NAMES: >-\n((?: +[A-Z0-9_ ]+\n)+)", check_step).group(1).split()),
+            set(re.findall(r"^ +([A-Z0-9_]+): \$\{\{ secrets\.", check_step, flags=re.MULTILINE))
+            | {"GOOGLE_MAPS_API_KEY_IOS_DEV", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"},
+        )
 
     def test_every_secret_passed_to_a_step_is_checked(self):
         """build job の step の env に Secrets から渡す名前は、全て検査の SECRET_NAMES に入っている (Secrets を足した時に検査から漏れない)。"""
