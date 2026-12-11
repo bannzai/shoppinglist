@@ -144,7 +144,11 @@ jobs:
             exit 1
           fi
 
-      - run: flutter pub get
+      - name: Run flutter pub get
+        run: |
+          # 下の「Build simulator app」と同じ理由で消す
+          unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL
+          flutter pub get
 
       # dart-define は Makefile の ios ターゲット・.vscode/launch.json の shoppinglist(dev) のうち、クライアント埋め込み前提の
       # 公開 SDK キーだけを渡す (SHOPPINGLIST_DEVELOPER_TOKEN は上記のとおり渡さない)
@@ -154,6 +158,11 @@ jobs:
           # 入力の値をシェルに直に埋め込まないよう、環境変数で渡す
           MAINTENANCE_STATE_URL: ${{ inputs.maintenance_state_url }}
         run: |
+          # id-token: write の job では、runner が run の step の環境に OIDC のトークンを取るための値を入れる
+          # (https://docs.github.com/en/actions/reference/security/oidc の「Methods for requesting the OIDC token」)。
+          # Xcode はビルドの環境変数を DerivedData に書き残す (上の「Restore app secrets」のコメントの 2 つの run) ため、
+          # fork から読めるビルドキャッシュに入らないよう、保存するパスに書く step では消してから実行する
+          unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL
           defines=(--dart-define=REVENUECAT_TEST_STORE_API_KEY="$REVENUECAT_TEST_STORE_API_KEY")
           # 空の値を渡すと String.fromEnvironment が既定 (本番の URL) ではなく空文字を返すため、指定された時だけ渡す
           if [ -n "$MAINTENANCE_STATE_URL" ]; then
@@ -179,6 +188,7 @@ jobs:
             IOS_ADMOB_NATIVE_ADVANCE_IDENTIFIER ANDROID_ADMOB_NATIVE_ADVANCE_IDENTIFIER
             IOS_ADMOB_BANNER_IDENTIFIER ANDROID_ADMOB_BANNER_IDENTIFIER
             GOOGLE_MAPS_API_KEY_IOS_DEV REVENUECAT_TEST_STORE_API_KEY
+            ACTIONS_ID_TOKEN_REQUEST_TOKEN
           # 復元・保存の step の path と同じ一覧 (ずれると上の「Test build cache secret check」が落ちる)。
           # 復元の step の path を式にすると castle の flutter-ci-build-cache skill の適用の判定が読めないため、それぞれに書く
           BUILD_CACHE_PATHS: |

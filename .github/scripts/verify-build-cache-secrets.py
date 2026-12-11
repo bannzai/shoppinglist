@@ -17,16 +17,25 @@ Actions cache は fork からの PR の run にも main のキャッシュを読
 exit code: 0 = artifact の外にだけある値は無い、1 = ある・探す値が 1 つも無い (Secrets が全て空だと何も確かめずに通ってしまうため)
 """
 import base64
-import gzip
 import json
 import os
 import re
 import sys
+import zlib
 from pathlib import Path
+
+# gzip のファイルの先頭 2 バイト (RFC 1952 の ID1・ID2)
+GZIP_MAGIC = b"\x1f\x8b"
+# zlib.decompressobj に gzip の形式として読ませる指定 (https://docs.python.org/3/library/zlib.html#zlib.decompress の wbits の表の「16 + (8 to 15)」)
+GZIP_WINDOW_BITS = 31
+# Google の API キーの形。gitleaks の gcp-api-key の規則 (https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml) と同じ
+GOOGLE_API_KEY_PATTERN = rb"AIza[\w-]{35}"
+# エラーの注釈に出すパスの上限。注釈を 1 画面で読める長さにとどめる (全体の件数は併記する)
+REPORTED_PATH_LIMIT = 5
 
 
 def search_targets(secret_names):
-    """名前ごとの探すバイト列。値が空の名前は含めない。"""
+    """名前ごとの探すバイト列の一覧を返す。値が空の名前は含めない。"""
     targets = {}
     for name in secret_names:
         value = os.environ.get(name, "").strip()
@@ -34,22 +43,28 @@ def search_targets(secret_names):
             continue
         targets[name] = [value.encode()]
         if name.startswith("FIREBASE_BASE64_"):
-            targets[name] += re.findall(rb"AIza[0-9A-Za-z_-]{35}", base64.b64decode(value, validate=False))
+            targets[name] += re.findall(GOOGLE_API_KEY_PATTERN, base64.b64decode(value, validate=False))
     return targets
 
 
 def searchable_bytes(path):
-    """ファイルの中身。Xcode のビルドログ (.xcactivitylog) は gzip で保存されるため、展開した中身も足す。"""
+    """ファイルの中身を返す。gzip のファイル (Xcode のビルドログ等) は、展開できたところまでの中身を後ろに足す。"""
     file_bytes = path.read_bytes()
-    if path.suffix != ".xcactivitylog":
+    if not file_bytes.startswith(GZIP_MAGIC):
         return file_bytes
     try:
-        return file_bytes + gzip.decompress(file_bytes)
-    except (gzip.BadGzipFile, EOFError):
+        # decompressobj は途中で切れた gzip でも、読めたところまでを返す (gzip.decompress は EOFError で全体を捨てる)
+        return file_bytes + zlib.decompressobj(wbits=GZIP_WINDOW_BITS).decompress(file_bytes)
+    except zlib.error:
         return file_bytes
 
 
 def main():
+    """環境変数 (冒頭の一覧) を読んで保存するパスを探し、exit code (冒頭の定義) を返す。
+
+    標準出力には、artifact の外にだけある値ごとの `::error::` と、集計の `::notice::` (GitHub Actions の注釈) を出す。
+    値が artifact にあるかは名前ごとではなく値ごとに判定する (1 つの名前が複数の値を持つ時に、1 つが artifact にあるだけで残りを通さないため)。
+    """
     app_dir = Path(os.environ["APP_DIR"]).resolve()
     public_sources_dir = Path(os.environ["PUBLIC_SOURCES_DIR"]).resolve()
     targets = search_targets(os.environ["SECRET_NAMES"].split())
@@ -57,12 +72,13 @@ def main():
         print("::error::探す Secrets の値が 1 つも無い (SECRET_NAMES の環境変数が全て空)")
         return 1
 
-    in_app, outside_app = set(), {}
+    values_in_app, paths_outside_app = set(), {}
     for cache_path in os.environ["BUILD_CACHE_PATHS"].split("\n"):
         if not cache_path.strip():
             continue
         for path in Path(cache_path.strip()).expanduser().rglob("*"):
-            # symlink はリンクとして保存され、指す先の中身はキャッシュに入らない (指す先が保存するパスの中なら、そのファイルとして探す)
+            # actions/cache は tar に symlink をたどる指定 (-h) を付けないため、symlink はリンクとして保存され、指す先の中身は入らない
+            # (https://github.com/actions/toolkit/blob/main/packages/cache/src/internal/tar.ts の getTarArgs)
             if path.is_symlink() or not path.is_file():
                 continue
             parents = path.resolve().parents
@@ -70,18 +86,27 @@ def main():
                 continue
             file_bytes = searchable_bytes(path)
             for name, values in targets.items():
-                if any(value in file_bytes for value in values):
+                for value in values:
+                    if value not in file_bytes:
+                        continue
                     if app_dir in parents:
-                        in_app.add(name)
+                        values_in_app.add((name, value))
                     else:
-                        outside_app.setdefault(name, []).append(str(path))
+                        paths_outside_app.setdefault((name, value), []).append(str(path))
 
-    exposed = sorted(name for name in outside_app if name not in in_app)
-    for name in exposed:
-        # 注釈を読める長さにとどめるため、パスは先頭の 5 件だけ出す (全体の件数は併記する)
-        print(f"::error::{name} の値が、artifact (.app) に無いのにビルドキャッシュのパスにある ({len(outside_app[name])} 件): {outside_app[name][:5]}")
-    print("::notice::build cache secret check: " + json.dumps({"checked": sorted(targets), "in_app": sorted(in_app), "outside_app": {name: len(paths) for name, paths in sorted(outside_app.items())}}))
-    return 1 if exposed else 0
+    exposed_paths = {}
+    for (name, value), paths in paths_outside_app.items():
+        if (name, value) not in values_in_app:
+            exposed_paths.setdefault(name, []).extend(paths)
+    for name, paths in sorted(exposed_paths.items()):
+        print(f"::error::{name} の値が、artifact (.app) に無いのにビルドキャッシュのパスにある ({len(paths)} 件): {paths[:REPORTED_PATH_LIMIT]}")
+    print("::notice::build cache secret check: " + json.dumps({
+        "checked": sorted(targets),
+        "in_app": sorted({name for name, _ in values_in_app}),
+        "outside_app": sorted({name for name, _ in paths_outside_app}),
+        "exposed": {name: len(paths) for name, paths in sorted(exposed_paths.items())},
+    }))
+    return 1 if exposed_paths else 0
 
 
 if __name__ == "__main__":

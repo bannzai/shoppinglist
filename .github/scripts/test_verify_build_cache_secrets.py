@@ -3,6 +3,7 @@
 
 使い方: python3 -I .github/scripts/test_verify_build_cache_secrets.py
 """
+import ast
 import base64
 import gzip
 import json
@@ -15,12 +16,22 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / "verify-build-cache-secrets.py"
+WORKFLOW = SCRIPT.parents[1] / "workflows/simulator-session.yml"
 SECRET = "secret-value-0123456789"
 FIREBASE_API_KEY = "AIza" + "a" * 35
+OTHER_FIREBASE_API_KEY = "AIza" + "b" * 35
+
+
+def firebase_base64(*api_keys):
+    """API キーを並べた JSON を、Secrets に登録する形 (base64) にして返す。"""
+    return base64.b64encode(json.dumps({"keys": api_keys}).encode()).decode()
 
 
 class VerifyBuildCacheSecretsTest(unittest.TestCase):
+    """スクリプトを子プロセスで起動し、作り物のキャッシュに対する exit code と注釈を確かめる。"""
+
     def setUp(self):
+        """workflow と同じ並び (artifact・公開ソース・DerivedData) のディレクトリを一時ディレクトリに作る。"""
         temporary_directory = tempfile.TemporaryDirectory()
         self.addCleanup(temporary_directory.cleanup)
         self.root = Path(temporary_directory.name).resolve()
@@ -30,44 +41,59 @@ class VerifyBuildCacheSecretsTest(unittest.TestCase):
         for directory in (self.app_dir, self.public_sources_dir, self.derived_data):
             directory.mkdir(parents=True)
 
-    def run_check(self, secrets, cache_paths=None):
-        environment = {
-            "PATH": os.environ["PATH"],
-            "HOME": str(self.root),
-            "APP_DIR": str(self.app_dir),
-            "PUBLIC_SOURCES_DIR": str(self.public_sources_dir),
-            "BUILD_CACHE_PATHS": "\n".join(cache_paths if cache_paths is not None else [str(self.root / "build/ios"), "~/DerivedData"]),
-            "SECRET_NAMES": " ".join(secrets),
-            **secrets,
-        }
-        return subprocess.run([sys.executable, "-I", str(SCRIPT)], env=environment, capture_output=True, text=True)
+    def run_check(self, secrets, cache_paths=("build/ios", "~/DerivedData")):
+        """secrets (名前から値) を環境変数に入れてスクリプトを起動し、終了した子プロセスを返す。
+
+        cache_paths は BUILD_CACHE_PATHS に渡す行で、子プロセスは self.root を作業ディレクトリとホームにして読む。
+        既定は workflow と同じ形 (リポジトリからの相対パスと、ホームからのパス) の 2 つ。
+        """
+        return subprocess.run(
+            [sys.executable, "-I", str(SCRIPT)],
+            cwd=self.root,
+            env={
+                "PATH": os.environ["PATH"],
+                "HOME": str(self.root),
+                "APP_DIR": "build/ios/iphonesimulator",
+                "PUBLIC_SOURCES_DIR": "build/ios/SourcePackages/checkouts",
+                "BUILD_CACHE_PATHS": "\n".join(cache_paths),
+                "SECRET_NAMES": " ".join(secrets),
+                **secrets,
+            },
+            capture_output=True,
+            text=True,
+        )
 
     def summary(self, result):
-        notice = next(line for line in result.stdout.splitlines() if line.startswith("::notice::"))
-        return json.loads(notice.split(": ", 1)[1])
+        """子プロセスの標準出力の `::notice::` の行から、集計の JSON を取り出して返す。"""
+        return json.loads(next(line for line in result.stdout.splitlines() if line.startswith("::notice::")).split(": ", 1)[1])
 
     def test_value_only_outside_app_fails(self):
+        """artifact の外にだけある値は失敗にする。"""
         (self.derived_data / "build.db").write_text(f"x {SECRET} y")
         result = self.run_check({"ANDROID_KEY": SECRET})
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("::error::ANDROID_KEY", result.stdout)
-        self.assertEqual(self.summary(result)["outside_app"], {"ANDROID_KEY": 1})
+        self.assertEqual(self.summary(result)["exposed"], {"ANDROID_KEY": 1})
 
     def test_value_also_in_app_passes(self):
+        """artifact にも入っている値は、外にあっても通す。"""
         (self.derived_data / "build.db").write_text(SECRET)
         (self.app_dir / "Runner.app").mkdir()
         (self.app_dir / "Runner.app/config").write_text(SECRET)
         result = self.run_check({"IOS_KEY": SECRET})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.summary(result)["in_app"], ["IOS_KEY"])
+        self.assertEqual(self.summary(result)["outside_app"], ["IOS_KEY"])
 
     def test_no_value_in_cache_passes(self):
+        """値がどこにも無ければ通す。"""
         (self.derived_data / "build.db").write_text("nothing")
         result = self.run_check({"IOS_KEY": SECRET})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(self.summary(result)["outside_app"], {})
+        self.assertEqual(self.summary(result)["outside_app"], [])
 
     def test_one_exposed_value_fails_even_when_another_is_in_app(self):
+        """別の名前の値が artifact にあっても、外にだけある名前は失敗にする。"""
         (self.app_dir / "config").write_text(SECRET)
         (self.derived_data / "build.db").write_text("other-secret-value")
         result = self.run_check({"IOS_KEY": SECRET, "ANDROID_KEY": "other-secret-value"})
@@ -76,86 +102,129 @@ class VerifyBuildCacheSecretsTest(unittest.TestCase):
         self.assertNotIn("::error::IOS_KEY", result.stdout)
 
     def test_public_sources_are_not_searched(self):
+        """公開ソースのディレクトリの下は探さない。"""
         (self.public_sources_dir / "package").mkdir()
         (self.public_sources_dir / "package/README.md").write_text(SECRET)
         result = self.run_check({"AD_ID": SECRET})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(self.summary(result)["outside_app"], {})
+        self.assertEqual(self.summary(result)["outside_app"], [])
 
     def test_sibling_of_public_sources_is_searched(self):
+        """公開ソースのディレクトリの隣は探す。"""
         (self.root / "build/ios/SourcePackages/artifacts").mkdir(parents=True)
         (self.root / "build/ios/SourcePackages/artifacts/log").write_text(SECRET)
-        result = self.run_check({"AD_ID": SECRET})
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(self.run_check({"AD_ID": SECRET}).returncode, 1)
 
-    def test_gzip_build_log_is_searched(self):
+    def test_gzip_file_is_searched(self):
+        """gzip のファイルは展開して探す。"""
         (self.derived_data / "build.xcactivitylog").write_bytes(gzip.compress(SECRET.encode()))
-        result = self.run_check({"ANDROID_KEY": SECRET})
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(self.run_check({"ANDROID_KEY": SECRET}).returncode, 1)
 
-    def test_build_log_that_is_not_gzip_is_searched_as_is(self):
-        (self.derived_data / "build.xcactivitylog").write_text(SECRET)
-        result = self.run_check({"ANDROID_KEY": SECRET})
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+    def test_truncated_gzip_file_is_searched_up_to_the_cut(self):
+        """途中で切れた gzip は、展開できたところまでを探す。"""
+        (self.derived_data / "build.xcactivitylog").write_bytes(gzip.compress(SECRET.encode() + os.urandom(4096))[:-64])
+        self.assertEqual(self.run_check({"ANDROID_KEY": SECRET}).returncode, 1)
+
+    def test_broken_gzip_file_is_searched_as_is(self):
+        """gzip の先頭を持つが展開できないファイルは、そのままの中身を探す。"""
+        (self.derived_data / "build.xcactivitylog").write_bytes(b"\x1f\x8b" + SECRET.encode())
+        self.assertEqual(self.run_check({"ANDROID_KEY": SECRET}).returncode, 1)
 
     def test_api_key_inside_firebase_base64_is_searched(self):
+        """FIREBASE_BASE64_ の名前は、base64 を戻した中の API キーを探す。"""
         (self.derived_data / "build.db").write_text(f'"api_key": "{FIREBASE_API_KEY}"')
-        encoded = base64.b64encode(f'{{"current_key": "{FIREBASE_API_KEY}"}}'.encode()).decode()
-        result = self.run_check({"FIREBASE_BASE64_ANDROID": encoded})
+        result = self.run_check({"FIREBASE_BASE64_ANDROID": firebase_base64(FIREBASE_API_KEY)})
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("::error::FIREBASE_BASE64_ANDROID", result.stdout)
 
+    def test_firebase_base64_string_itself_is_searched(self):
+        """FIREBASE_BASE64_ の名前は、base64 の文字列そのものも探す。"""
+        (self.derived_data / "build.db").write_text(firebase_base64(FIREBASE_API_KEY))
+        self.assertEqual(self.run_check({"FIREBASE_BASE64_ANDROID": firebase_base64(FIREBASE_API_KEY)}).returncode, 1)
+
+    def test_value_outside_app_fails_even_when_another_value_of_the_same_name_is_in_app(self):
+        """1 つの名前が持つ値の 1 つが artifact にあっても、外にだけある別の値は失敗にする。"""
+        (self.app_dir / "config").write_text(FIREBASE_API_KEY)
+        (self.derived_data / "build.db").write_text(OTHER_FIREBASE_API_KEY)
+        result = self.run_check({"FIREBASE_BASE64_ANDROID": firebase_base64(FIREBASE_API_KEY, OTHER_FIREBASE_API_KEY)})
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(self.summary(result)["exposed"], {"FIREBASE_BASE64_ANDROID": 1})
+
     def test_invalid_firebase_base64_fails(self):
-        result = self.run_check({"FIREBASE_BASE64_ANDROID": "a"})
-        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        """base64 として戻せない FIREBASE_BASE64_ の値は、通さずに失敗にする。"""
+        self.assertNotEqual(self.run_check({"FIREBASE_BASE64_ANDROID": "a"}).returncode, 0)
 
     def test_all_secrets_empty_fails(self):
+        """探す値が 1 つも無い時は、何も確かめずに通さず失敗にする。"""
         (self.derived_data / "build.db").write_text("nothing")
         result = self.run_check({"IOS_KEY": "", "ANDROID_KEY": "  "})
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("探す Secrets の値が 1 つも無い", result.stdout)
 
     def test_empty_secret_is_skipped_when_another_has_value(self):
+        """空の値の名前は探さず、値のある名前だけを探す。"""
         (self.derived_data / "build.db").write_text("nothing")
         result = self.run_check({"IOS_KEY": SECRET, "ANDROID_KEY": ""})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.summary(result)["checked"], ["IOS_KEY"])
 
     def test_missing_and_empty_cache_paths_pass(self):
+        """無いパス・空のディレクトリ・空の行は、何も探さずに通す。"""
         (self.root / "empty").mkdir()
-        result = self.run_check({"IOS_KEY": SECRET}, cache_paths=[str(self.root / "missing"), str(self.root / "empty"), ""])
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.run_check({"IOS_KEY": SECRET}, cache_paths=("missing", "empty", "")).returncode, 0)
 
     def test_directory_named_like_a_value_is_not_read(self):
+        """ディレクトリは読まない (名前が値と同じでも数えない)。"""
         (self.derived_data / SECRET).mkdir()
-        result = self.run_check({"IOS_KEY": SECRET})
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.run_check({"IOS_KEY": SECRET}).returncode, 0)
 
     def test_symlink_to_file_outside_cache_is_not_read(self):
-        outside = self.root / "outside.txt"
-        outside.write_text(SECRET)
-        (self.derived_data / "link").symlink_to(outside)
-        result = self.run_check({"IOS_KEY": SECRET})
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        """symlink は読まない (キャッシュにはリンクとして入り、指す先の中身は入らない)。"""
+        (self.root / "outside.txt").write_text(SECRET)
+        (self.derived_data / "link").symlink_to(self.root / "outside.txt")
+        self.assertEqual(self.run_check({"IOS_KEY": SECRET}).returncode, 0)
 
-    def test_home_relative_cache_path_is_expanded(self):
-        (self.derived_data / "build.db").write_text(SECRET)
-        result = self.run_check({"ANDROID_KEY": SECRET}, cache_paths=["~/DerivedData"])
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+    def test_error_lists_paths_up_to_the_limit_with_total_count(self):
+        """エラーの注釈は、パスを上限の 5 件まで出し、全体の件数を併記する。"""
+        for limit_and_count in ((5, 5), (5, 6)):
+            with self.subTest(limit_and_count=limit_and_count):
+                for index in range(limit_and_count[1]):
+                    (self.derived_data / f"file-{index}").write_text(SECRET)
+                error = next(line for line in self.run_check({"ANDROID_KEY": SECRET}).stdout.splitlines() if line.startswith("::error::"))
+                self.assertIn(f"({limit_and_count[1]} 件)", error)
+                self.assertEqual(len(ast.literal_eval(error.split(": ", 1)[1])), limit_and_count[0])
 
 
-class WorkflowCachePathsTest(unittest.TestCase):
-    """保存するパスを足した時に、検査しないパスができないことを確かめる。"""
+class WorkflowTest(unittest.TestCase):
+    """workflow の検査の step が、保存される内容の全てを、保存が起こり得る全ての run で検査することを確かめる。"""
 
     def test_checked_paths_equal_restored_and_saved_paths(self):
-        workflow = (SCRIPT.parents[1] / "workflows/simulator-session.yml").read_text()
+        """復元・検査・保存の 3 か所のパスの一覧が一致する (保存するパスを足した時に、検査しないパスができない)。"""
         path_lists = [
             [line.strip() for line in block.splitlines()]
-            for block in re.findall(r"^ +(?:path|BUILD_CACHE_PATHS): \|\n((?: +\S.*\n)+?)(?= +[\w-]+:|\n)", workflow, flags=re.MULTILINE)
+            for block in re.findall(r"^ +(?:path|BUILD_CACHE_PATHS): \|\n((?: +\S.*\n)+?)(?= +[\w-]+:|\n)", WORKFLOW.read_text(), flags=re.MULTILINE)
         ]
         self.assertEqual(len(path_lists), 3, path_lists)
         self.assertEqual(path_lists[0], path_lists[1])
         self.assertEqual(path_lists[0], path_lists[2])
+
+    def test_check_runs_on_every_run_of_default_branch_before_save(self):
+        """検査の step は、保存の step より前にあり、デフォルトブランチの run (push と手動起動) の全てで動く条件を持つ。
+
+        保存の action が保存するのはデフォルトブランチの run だけで、push の対象は main だけのため、
+        `github.ref_name == github.event.repository.default_branch` の側が手動起動の main を、`push` の側が push の main を受ける。
+        """
+        steps = re.split(r"\n      - ", WORKFLOW.read_text())
+        check_index = next(index for index, step in enumerate(steps) if "verify-build-cache-secrets.py" in step)
+        self.assertIn("if: github.event_name == 'push' || github.ref_name == github.event.repository.default_branch\n", steps[check_index])
+        self.assertLess(check_index, next(index for index, step in enumerate(steps) if "build-cache-save@" in step))
+
+    def test_steps_that_write_cache_paths_drop_oidc_request_variables(self):
+        """保存するパスに書く step (pub get・ビルド) は、OIDC のトークンを取るための環境変数を消してから実行する。"""
+        for command in ("flutter pub get", "flutter build ios"):
+            with self.subTest(command=command):
+                step = next(step for step in re.split(r"\n      - ", WORKFLOW.read_text()) if re.search(rf"^ +{command}", step, flags=re.MULTILINE))
+                self.assertLess(step.index("unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL"), step.rindex(command))
 
 
 if __name__ == "__main__":
