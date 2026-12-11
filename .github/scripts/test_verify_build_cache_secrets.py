@@ -129,6 +129,23 @@ class VerifyBuildCacheSecretsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("::error::ANDROID_KEY", result.stdout)
 
+    def test_every_member_of_concatenated_gzip_file_is_searched(self):
+        """連結された gzip は、2 つ目以降のメンバーも展開して探す。"""
+        (self.derived_data / "build.xcactivitylog").write_bytes(gzip.compress(b"public") + gzip.compress(SECRET.encode() * 200))
+        result = self.run_check({"ANDROID_KEY": SECRET})
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("::error::ANDROID_KEY", result.stdout)
+
+    def test_gzip_file_with_corrupt_trailer_is_searched(self):
+        """末尾の CRC32 が合わない gzip は、末尾を確かめずに展開して探す。"""
+        corrupt = bytearray(gzip.compress(SECRET.encode() * 200))
+        corrupt[-8] ^= 0xFF
+        self.assertNotIn(SECRET.encode(), bytes(corrupt))
+        (self.derived_data / "build.xcactivitylog").write_bytes(bytes(corrupt))
+        result = self.run_check({"ANDROID_KEY": SECRET})
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("::error::ANDROID_KEY", result.stdout)
+
     def test_broken_gzip_file_is_searched_as_is(self):
         """gzip の先頭を持つが展開できないファイルは、そのままの中身を探す。"""
         (self.derived_data / "build.xcactivitylog").write_bytes(b"\x1f\x8b" + SECRET.encode())

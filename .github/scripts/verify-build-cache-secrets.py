@@ -28,6 +28,8 @@ from pathlib import Path
 GZIP_MAGIC = b"\x1f\x8b"
 # zlib.decompressobj に gzip の形式として読ませる指定 (https://docs.python.org/3/library/zlib.html#zlib.decompress の wbits の表の「16 + (8 to 15)」)
 GZIP_WINDOW_BITS = 31
+# gzip のメンバーの末尾にある CRC32 と元のサイズの合計のバイト数 (RFC 1952 の CRC32・ISIZE)
+GZIP_TRAILER_BYTES = 8
 # Google の API キーの形。gitleaks の gcp-api-key の規則 (https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml) と同じ
 GOOGLE_API_KEY_PATTERN = rb"AIza[\w-]{35}"
 # エラーの注釈に出すパスの上限。注釈を 1 画面で読める長さにとどめる (全体の件数は併記する)
@@ -47,16 +49,32 @@ def search_targets(secret_names):
     return targets
 
 
-def searchable_bytes(path):
-    """ファイルの中身を返す。gzip のファイル (Xcode のビルドログ等) は、展開できたところまでの中身を後ろに足す。"""
-    file_bytes = path.read_bytes()
-    if not file_bytes.startswith(GZIP_MAGIC):
-        return file_bytes
-    try:
+def gzip_contents(gzip_bytes):
+    """gzip のバイト列を、連結された全てのメンバーについて展開できたところまで展開して返す。gzip でなければ空を返す。
+
+    途中で切れたメンバーは読めたところまで、末尾の CRC32・サイズが合わないメンバーは末尾を確かめずに展開した中身を返す
+    (壊れていることを理由に、中の値を探さずに通さないため)。
+    """
+    contents = b""
+    while gzip_bytes.startswith(GZIP_MAGIC):
         # decompressobj は途中で切れた gzip でも、読めたところまでを返す (gzip.decompress は EOFError で全体を捨てる)
-        return file_bytes + zlib.decompressobj(wbits=GZIP_WINDOW_BITS).decompress(file_bytes)
-    except zlib.error:
-        return file_bytes
+        member = zlib.decompressobj(wbits=GZIP_WINDOW_BITS)
+        try:
+            contents += member.decompress(gzip_bytes)
+        except zlib.error:
+            try:
+                contents += zlib.decompressobj(wbits=GZIP_WINDOW_BITS).decompress(gzip_bytes[:-GZIP_TRAILER_BYTES])
+            except zlib.error:
+                pass
+            break
+        gzip_bytes = member.unused_data
+    return contents
+
+
+def searchable_bytes(path):
+    """ファイルの中身を返す。gzip のファイル (Xcode のビルドログ等) は、展開した中身を後ろに足す。"""
+    file_bytes = path.read_bytes()
+    return file_bytes + gzip_contents(file_bytes)
 
 
 def main():
