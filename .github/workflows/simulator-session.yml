@@ -3,10 +3,16 @@
 # 使い方は AGENTS.md「テスト方針」の「動作確認 (UI・挙動)」
 name: simulator-session
 # run-name は local/simtunnel CLI が run を特定するキーのためこの形式を維持する
-run-name: "session=${{ inputs.session }} device=${{ inputs.device }}"
+# (main への push の run は inputs が無いため、セッションの run と区別できる名前にする)
+run-name: "${{ github.event_name == 'push' && 'build-cache (push)' || format('session={0} device={1}', inputs.session, inputs.device) }}"
 
 on:
-  workflow_dispatch: # fork PR に Secrets を渡さないため workflow_dispatch のみ
+  # main でビルドした中間成果物を Actions cache に保存するため、main への push でも build job を動かす
+  # (保存はデフォルトブランチの run でだけ行われ、全ブランチのセッションの run が復元する。
+  # 方式は https://github.com/bannzai/simtunnel の PROJECT.md「アプリのビルドキャッシュ」)。push の run は session job を動かさない
+  push:
+    branches: [main]
+  workflow_dispatch: # fork PR に Secrets を渡さないため、pull_request では起動しない
     # session / device / duration_minutes は local/simtunnel の up が常に送るため宣言必須
     # （未定義の input を送ると dispatch が拒否される）
     inputs:
@@ -32,7 +38,7 @@ on:
         default: ""
 
 jobs:
-  # dev (shoppinglist-dev-b2787) に接続する Simulator 用 .app (debug) をビルドして artifact に上げる。
+  # dev (shoppinglist-dev-b2787) に接続する Simulator 用 .app (debug) をビルドする。セッションの run では artifact に上げ、main への push の run ではビルドキャッシュに保存する。
   # Debug configuration = dev の識別子 (ios/Flutter/Debug.xcconfig) のため、Firebase 設定・Maps キーも dev の値を使う。
   # artifact は public リポジトリの誰でも取得できるため、開発者トークン (SHOPPINGLIST_DEVELOPER_TOKEN) のような
   # 認可に使う値は埋め込まない (開発者オプションのうち Functions の開発者判定を要する操作は simtunnel では使えない)
@@ -45,16 +51,6 @@ jobs:
     permissions:
       id-token: write # GCP の Workload Identity Federation 認証に必要
       contents: read
-    # `make secret` が復元するアプリ内シークレット。FIREBASE_BASE64_IOS は flutter-deploy と違い dev の値 (ADR 0030)。
-    # Android の設定は iOS の Simulator ビルドでは使わないが、`make secret` が常に書き出すため同じ変数名で渡す
-    env:
-      FIREBASE_BASE64_IOS: ${{ secrets.FIREBASE_BASE64_IOS_DEV }}
-      FIREBASE_BASE64_ANDROID: ${{ secrets.FIREBASE_BASE64_ANDROID }}
-      REVENUE_CAT_PUBLIC_API_KEY: ${{ secrets.REVENUE_CAT_PUBLIC_API_KEY }}
-      IOS_ADMOB_NATIVE_ADVANCE_IDENTIFIER: ${{ secrets.IOS_ADMOB_NATIVE_ADVANCE_IDENTIFIER }}
-      ANDROID_ADMOB_NATIVE_ADVANCE_IDENTIFIER: ${{ secrets.ANDROID_ADMOB_NATIVE_ADVANCE_IDENTIFIER }}
-      IOS_ADMOB_BANNER_IDENTIFIER: ${{ secrets.IOS_ADMOB_BANNER_IDENTIFIER }}
-      ANDROID_ADMOB_BANNER_IDENTIFIER: ${{ secrets.ANDROID_ADMOB_BANNER_IDENTIFIER }}
     steps:
       # simtunnel 経路の workflow は uses を commit SHA で固定する（simtunnel PROJECT.md「リポジトリ公開に耐える安全性」）
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,6 +65,21 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.47.8'
+
+      # 依存パッケージのスクリプトが動く前 (pub get・ビルドの前) に、保存の前の検査のスクリプトのテストを通す
+      - name: Test build cache secret check
+        run: python3 -I .github/scripts/test_verify_build_cache_secrets.py
+
+      # キーに、この時点で選ばれている Xcode の版が入る。復元の後に、git が追跡するファイルの更新時刻を揃える
+      - name: Restore build cache
+        id: build-cache
+        uses: bannzai/simtunnel/actions/build-cache-restore@e2bcf5492bde278d0def4c5fe317802b74e7ba1d # main 2026-12-09
+        with:
+          path: |
+            build/ios
+            .dart_tool
+            ~/Library/Developer/Xcode/DerivedData
+          key-prefix: shoppinglist-flutter-debug
 
       # 資格情報ファイルは $GITHUB_WORKSPACE 直下にできるため、ビルド成果物 (.app) には含まれない
       - name: Authenticate to GCP (dev)
@@ -96,8 +107,21 @@ jobs:
             echo "$name=" >> "$GITHUB_ENV"
           done
 
-      # アプリ内シークレットを復元（GoogleService-Info.plist / lib/secret/secret.dart / GoogleMaps.xcconfig など）
+      # アプリ内シークレットを復元（GoogleService-Info.plist / lib/secret/secret.dart / GoogleMaps.xcconfig など）。
+      # FIREBASE_BASE64_IOS は flutter-deploy と違い dev の値 (ADR 0030)。
+      # Android の設定は iOS の Simulator ビルドでは使わないが、`make secret` が常に書き出すため同じ変数名で渡す。
+      # job の env で渡すと、Xcode がビルドの環境変数を DerivedData (XCBuildData) に書き残し、ビルドキャッシュに入る
+      # (job の env で渡した https://github.com/bannzai/shoppinglist/actions/runs/48645984838 では下の検査が DerivedData の中に見つけ、
+      # この step にだけ渡した https://github.com/bannzai/shoppinglist/actions/runs/48761353576 では見つからなかった) ため、この step にだけ渡す
       - name: Restore app secrets
+        env:
+          FIREBASE_BASE64_IOS: ${{ secrets.FIREBASE_BASE64_IOS_DEV }}
+          FIREBASE_BASE64_ANDROID: ${{ secrets.FIREBASE_BASE64_ANDROID }}
+          REVENUE_CAT_PUBLIC_API_KEY: ${{ secrets.REVENUE_CAT_PUBLIC_API_KEY }}
+          IOS_ADMOB_NATIVE_ADVANCE_IDENTIFIER: ${{ secrets.IOS_ADMOB_NATIVE_ADVANCE_IDENTIFIER }}
+          ANDROID_ADMOB_NATIVE_ADVANCE_IDENTIFIER: ${{ secrets.ANDROID_ADMOB_NATIVE_ADVANCE_IDENTIFIER }}
+          IOS_ADMOB_BANNER_IDENTIFIER: ${{ secrets.IOS_ADMOB_BANNER_IDENTIFIER }}
+          ANDROID_ADMOB_BANNER_IDENTIFIER: ${{ secrets.ANDROID_ADMOB_BANNER_IDENTIFIER }}
         run: make secret
 
       # dev の Firebase 設定や RevenueCat の Test Store キーが空のまま進むと、ビルドは通りアプリが起動時に落ちて原因が分かりにくいため、ここで止める
@@ -120,7 +144,11 @@ jobs:
             exit 1
           fi
 
-      - run: flutter pub get
+      - name: Run flutter pub get
+        run: |
+          # 下の「Build simulator app」と同じ理由で消す
+          unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL
+          flutter pub get
 
       # dart-define は Makefile の ios ターゲット・.vscode/launch.json の shoppinglist(dev) のうち、クライアント埋め込み前提の
       # 公開 SDK キーだけを渡す (SHOPPINGLIST_DEVELOPER_TOKEN は上記のとおり渡さない)
@@ -130,6 +158,11 @@ jobs:
           # 入力の値をシェルに直に埋め込まないよう、環境変数で渡す
           MAINTENANCE_STATE_URL: ${{ inputs.maintenance_state_url }}
         run: |
+          # id-token: write の job では、runner が run の step の環境に OIDC のトークンを取るための値を入れる
+          # (https://docs.github.com/en/actions/reference/security/oidc の「Methods for requesting the OIDC token」)。
+          # Xcode はビルドの環境変数を DerivedData に書き残す (上の「Restore app secrets」のコメントの 2 つの run) ため、
+          # fork から読めるビルドキャッシュに入らないよう、保存するパスに書く step では消してから実行する
+          unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL
           defines=(--dart-define=REVENUECAT_TEST_STORE_API_KEY="$REVENUECAT_TEST_STORE_API_KEY")
           # 空の値を渡すと String.fromEnvironment が既定 (本番の URL) ではなく空文字を返すため、指定された時だけ渡す
           if [ -n "$MAINTENANCE_STATE_URL" ]; then
@@ -137,7 +170,50 @@ jobs:
           fi
           flutter build ios --simulator --debug "${defines[@]}"
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # 誰でも取得できる artifact (.app) に入っていない Secrets の値が保存するパスに入っていたら、保存の前に止める。
+      # 保存の step が保存するのはデフォルトブランチの run だけのため、ブランチのセッションの run では検査しない
+      - name: Verify build cache exposes no secret beyond the app
+        if: github.event_name == 'push' || github.ref_name == github.event.repository.default_branch
+        env:
+          FIREBASE_BASE64_IOS: ${{ secrets.FIREBASE_BASE64_IOS_DEV }}
+          FIREBASE_BASE64_ANDROID: ${{ secrets.FIREBASE_BASE64_ANDROID }}
+          REVENUE_CAT_PUBLIC_API_KEY: ${{ secrets.REVENUE_CAT_PUBLIC_API_KEY }}
+          IOS_ADMOB_NATIVE_ADVANCE_IDENTIFIER: ${{ secrets.IOS_ADMOB_NATIVE_ADVANCE_IDENTIFIER }}
+          ANDROID_ADMOB_NATIVE_ADVANCE_IDENTIFIER: ${{ secrets.ANDROID_ADMOB_NATIVE_ADVANCE_IDENTIFIER }}
+          IOS_ADMOB_BANNER_IDENTIFIER: ${{ secrets.IOS_ADMOB_BANNER_IDENTIFIER }}
+          ANDROID_ADMOB_BANNER_IDENTIFIER: ${{ secrets.ANDROID_ADMOB_BANNER_IDENTIFIER }}
+          REVENUECAT_TEST_STORE_API_KEY: ${{ secrets.REVENUECAT_TEST_STORE_API_KEY }}
+          SECRET_NAMES: >-
+            FIREBASE_BASE64_IOS FIREBASE_BASE64_ANDROID REVENUE_CAT_PUBLIC_API_KEY
+            IOS_ADMOB_NATIVE_ADVANCE_IDENTIFIER ANDROID_ADMOB_NATIVE_ADVANCE_IDENTIFIER
+            IOS_ADMOB_BANNER_IDENTIFIER ANDROID_ADMOB_BANNER_IDENTIFIER
+            GOOGLE_MAPS_API_KEY_IOS_DEV REVENUECAT_TEST_STORE_API_KEY
+            ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          # 復元・保存の step の path と同じ一覧 (ずれると上の「Test build cache secret check」が落ちる)。
+          # 復元の step の path を式にすると castle の flutter-ci-build-cache skill の適用の判定が読めないため、それぞれに書く
+          BUILD_CACHE_PATHS: |
+            build/ios
+            .dart_tool
+            ~/Library/Developer/Xcode/DerivedData
+          APP_DIR: build/ios/iphonesimulator
+          # 公開リポジトリから取得した Swift Package のソース。dev の広告 ID は Google が公開しているテスト用の ID と同じ値で、
+          # パッケージのサンプルコードに同じ文字列がある (https://github.com/bannzai/shoppinglist/actions/runs/48645984838 の注釈) ため、検査から外す
+          PUBLIC_SOURCES_DIR: build/ios/SourcePackages/checkouts
+        run: python3 -I .github/scripts/verify-build-cache-secrets.py
+
+      - name: Save build cache
+        uses: bannzai/simtunnel/actions/build-cache-save@e2bcf5492bde278d0def4c5fe317802b74e7ba1d # main 2026-12-09
+        with:
+          path: |
+            build/ios
+            .dart_tool
+            ~/Library/Developer/Xcode/DerivedData
+          key: ${{ steps.build-cache.outputs.key }}
+          cache-hit: ${{ steps.build-cache.outputs.cache-hit }}
+
+      # push の run は session job が無く artifact を使わないため、上げない
+      - if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: simulator-app
           path: build/ios/iphonesimulator # .app の親ディレクトリ（.app 直指定は中身が flatten される）
@@ -145,6 +221,7 @@ jobs:
 
   session:
     needs: build
+    if: github.event_name == 'workflow_dispatch'
     # id-token: write が必要なのは reusable workflow を呼ぶこの job だけのため、job 単位で最小権限にする
     permissions:
       id-token: write # Tailscale の OIDC (workload identity federation) 認証に必要
