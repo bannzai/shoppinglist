@@ -11,7 +11,7 @@ on:
   # (保存はデフォルトブランチの run でだけ行われ、全ブランチのセッションの run が復元する。
   # 方式は https://github.com/bannzai/simtunnel の PROJECT.md「アプリのビルドキャッシュ」)。push の run は session job を動かさない
   push:
-    branches: [main]
+    branches: [main, castle-4228-flutter-build-cache-push-check-2]
   workflow_dispatch: # fork PR に Secrets を渡さないため、pull_request では起動しない
     # session / device / duration_minutes は local/simtunnel の up が常に送るため宣言必須
     # （未定義の input を送ると dispatch が拒否される）
