@@ -26,8 +26,14 @@ from pathlib import Path
 
 # gzip のファイルの先頭 2 バイト (RFC 1952 の ID1・ID2)
 GZIP_MAGIC = b"\x1f\x8b"
-# zlib.decompressobj に gzip の形式として読ませる指定 (https://docs.python.org/3/library/zlib.html#zlib.decompress の wbits の表の「16 + (8 to 15)」)
-GZIP_WINDOW_BITS = 31
+# gzip のメンバーの先頭にある、必ずある部分のバイト数 (RFC 1952 の ID1 から OS まで)
+GZIP_FIXED_HEADER_BYTES = 10
+# gzip のヘッダーの FLG の位置と、その後ろに任意の部分があることを示すビット (RFC 1952 の FLG)
+GZIP_FLAGS_OFFSET = 3
+GZIP_FLAG_HEADER_CRC = 0x02
+GZIP_FLAG_EXTRA = 0x04
+GZIP_FLAG_NAME = 0x08
+GZIP_FLAG_COMMENT = 0x10
 # gzip のメンバーの末尾にある CRC32 と元のサイズの合計のバイト数 (RFC 1952 の CRC32・ISIZE)
 GZIP_TRAILER_BYTES = 8
 # Google の API キーの形。gitleaks の gcp-api-key の規則 (https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml) と同じ
@@ -49,25 +55,44 @@ def search_targets(secret_names):
     return targets
 
 
-def gzip_contents(gzip_bytes):
-    """gzip のバイト列を、連結された全てのメンバーについて展開できたところまで展開して返す。gzip でなければ空を返す。
+def gzip_compressed_data_offset(gzip_bytes):
+    """gzip のメンバーの先頭のヘッダーを読み、圧縮されたデータが始まる位置を返す。ヘッダーが途中で切れていれば None を返す。"""
+    if len(gzip_bytes) < GZIP_FIXED_HEADER_BYTES:
+        return None
+    flags = gzip_bytes[GZIP_FLAGS_OFFSET]
+    offset = GZIP_FIXED_HEADER_BYTES
+    if flags & GZIP_FLAG_EXTRA:
+        offset += 2 + int.from_bytes(gzip_bytes[offset:offset + 2], "little")
+    for zero_terminated_field in (GZIP_FLAG_NAME, GZIP_FLAG_COMMENT):
+        if flags & zero_terminated_field:
+            terminator = gzip_bytes.find(b"\x00", offset)
+            if terminator == -1:
+                return None
+            offset = terminator + 1
+    if flags & GZIP_FLAG_HEADER_CRC:
+        offset += 2
+    return offset if offset <= len(gzip_bytes) else None
 
-    途中で切れたメンバーは読めたところまで、末尾の CRC32・サイズが合わないメンバーは末尾を確かめずに展開した中身を返す
-    (壊れていることを理由に、中の値を探さずに通さないため)。
+
+def gzip_contents(gzip_bytes):
+    """gzip のバイト列を、連結されたメンバーを先頭から順に展開して返す。gzip でなければ空を返す。
+
+    メンバーの末尾の CRC32・サイズは確かめない (合わないことを理由に、中の値を探さずに通さないため)。
+    途中で切れたメンバーは、読めたところまでを返す。ヘッダーか圧縮されたデータそのものが読めないメンバーに当たったら、
+    そのメンバーと後ろのメンバーは展開せず、それより前のメンバーの中身だけを返す。
     """
     contents = b""
     while gzip_bytes.startswith(GZIP_MAGIC):
-        # decompressobj は途中で切れた gzip でも、読めたところまでを返す (gzip.decompress は EOFError で全体を捨てる)
-        member = zlib.decompressobj(wbits=GZIP_WINDOW_BITS)
-        try:
-            contents += member.decompress(gzip_bytes)
-        except zlib.error:
-            try:
-                contents += zlib.decompressobj(wbits=GZIP_WINDOW_BITS).decompress(gzip_bytes[:-GZIP_TRAILER_BYTES])
-            except zlib.error:
-                pass
+        offset = gzip_compressed_data_offset(gzip_bytes)
+        if offset is None:
             break
-        gzip_bytes = member.unused_data
+        # 負の wbits は、ヘッダーと末尾の無い圧縮データとして読ませる指定 (https://docs.python.org/3/library/zlib.html#zlib.decompress の wbits の表)
+        member = zlib.decompressobj(wbits=-zlib.MAX_WBITS)
+        try:
+            contents += member.decompress(gzip_bytes[offset:])
+        except zlib.error:
+            break
+        gzip_bytes = member.unused_data[GZIP_TRAILER_BYTES:]
     return contents
 
 

@@ -146,6 +146,35 @@ class VerifyBuildCacheSecretsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("::error::ANDROID_KEY", result.stdout)
 
+    def test_member_with_corrupt_trailer_followed_by_another_member_is_searched(self):
+        """末尾の CRC32 が合わないメンバーの後ろに別のメンバーが続く gzip は、どちらのメンバーも展開して探す。"""
+        for secret_position, first_member, second_member in (("first", SECRET.encode() * 200, b"public"), ("second", b"public", SECRET.encode() * 200)):
+            with self.subTest(secret_position=secret_position):
+                corrupt_first_member = bytearray(gzip.compress(first_member))
+                corrupt_first_member[-8] ^= 0xFF
+                gzip_bytes = bytes(corrupt_first_member) + gzip.compress(second_member)
+                self.assertNotIn(SECRET.encode(), gzip_bytes)
+                (self.derived_data / "build.xcactivitylog").write_bytes(gzip_bytes)
+                result = self.run_check({"ANDROID_KEY": SECRET})
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("::error::ANDROID_KEY", result.stdout)
+
+    def test_gzip_file_with_optional_header_fields_is_searched(self):
+        """ヘッダーに任意の部分 (追加の欄・ファイル名・コメント・ヘッダーの CRC) を持つ gzip も展開して探す。"""
+        plain = gzip.compress(SECRET.encode() * 200)
+        with_optional_fields = plain[:3] + bytes([0x02 | 0x04 | 0x08 | 0x10]) + plain[4:10] + b"\x03\x00abc" + b"name\x00" + b"comment\x00" + b"\x00\x00" + plain[10:]
+        (self.derived_data / "build.xcactivitylog").write_bytes(with_optional_fields)
+        result = self.run_check({"ANDROID_KEY": SECRET})
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("::error::ANDROID_KEY", result.stdout)
+
+    def test_gzip_file_with_unterminated_header_field_is_searched_as_is(self):
+        """ヘッダーのファイル名が終わらない gzip は展開せず、そのままの中身を探す。"""
+        (self.derived_data / "build.xcactivitylog").write_bytes(b"\x1f\x8b\x08\x08" + b"\x00" * 6 + SECRET.encode())
+        result = self.run_check({"ANDROID_KEY": SECRET})
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("::error::ANDROID_KEY", result.stdout)
+
     def test_broken_gzip_file_is_searched_as_is(self):
         """gzip の先頭を持つが展開できないファイルは、そのままの中身を探す。"""
         (self.derived_data / "build.xcactivitylog").write_bytes(b"\x1f\x8b" + SECRET.encode())
@@ -229,8 +258,33 @@ class VerifyBuildCacheSecretsTest(unittest.TestCase):
                 self.assertEqual(len(ast.literal_eval(error.split(": ", 1)[1])), 5)
 
 
+def workflow_steps():
+    """workflow の step ごとの文字列を、ファイルに書かれた順に返す (先頭の要素は最初の step より前の部分)。"""
+    return re.split(r"\n      - ", WORKFLOW.read_text())
+
+
+def step_index(marker):
+    """marker を含む最初の step の、workflow_steps() の中の位置を返す。"""
+    return next(index for index, step in enumerate(workflow_steps()) if marker in step)
+
+
+def check_step():
+    """検査のスクリプトを実行する step の文字列を返す。"""
+    return workflow_steps()[step_index("verify-build-cache-secrets.py")]
+
+
+def checked_secret_names():
+    """検査の step の SECRET_NAMES に書かれた名前の集合を返す。"""
+    return set(re.search(r"SECRET_NAMES: >-\n((?: +[A-Z0-9_ ]+\n)+)", check_step()).group(1).split())
+
+
+def names_passed_from_secrets(workflow_part):
+    """workflow の一部の文字列の中で、env に Secrets から渡している名前の集合を返す。"""
+    return set(re.findall(r"^ +([A-Z0-9_]+): \$\{\{ secrets\.", workflow_part, flags=re.MULTILINE))
+
+
 class WorkflowTest(unittest.TestCase):
-    """workflow の検査の step が、保存される内容の全てを、保存が起こり得る全ての run で検査することを確かめる。"""
+    """workflow の build job が、ビルドキャッシュに秘密の値を入れない並びと指定になっていることを確かめる。"""
 
     def test_checked_paths_equal_restored_and_saved_paths(self):
         """復元・検査・保存の 3 か所のパスの一覧が一致する (保存するパスを足した時に、検査しないパスができない)。"""
@@ -248,18 +302,12 @@ class WorkflowTest(unittest.TestCase):
         保存の action が保存するのはデフォルトブランチの run だけで、push の対象は main だけのため、
         `github.ref_name == github.event.repository.default_branch` の側が手動起動の main を、`push` の側が push の main を受ける。
         """
-        steps = re.split(r"\n      - ", WORKFLOW.read_text())
-        check_index = next(index for index, step in enumerate(steps) if "verify-build-cache-secrets.py" in step)
-        self.assertIn("if: github.event_name == 'push' || github.ref_name == github.event.repository.default_branch\n", steps[check_index])
-        self.assertLess(check_index, next(index for index, step in enumerate(steps) if "build-cache-save@" in step))
+        self.assertIn("if: github.event_name == 'push' || github.ref_name == github.event.repository.default_branch\n", check_step())
+        self.assertLess(step_index("verify-build-cache-secrets.py"), step_index("build-cache-save@"))
 
     def test_cache_is_restored_after_xcode_is_selected(self):
         """復元の step は、Xcode を選ぶ step より後にある (キャッシュのキーに、選ばれている Xcode の版が入る)。"""
-        steps = re.split(r"\n      - ", WORKFLOW.read_text())
-        self.assertLess(
-            next(index for index, step in enumerate(steps) if "setup-xcode@" in step),
-            next(index for index, step in enumerate(steps) if "build-cache-restore@" in step),
-        )
+        self.assertLess(step_index("setup-xcode@"), step_index("build-cache-restore@"))
 
     def test_check_step_receives_every_value_it_is_told_to_search(self):
         """検査の step の SECRET_NAMES は、その step の env に Secrets から渡す名前と、Secrets 以外から来る 2 つの名前に一致する。
@@ -268,27 +316,17 @@ class WorkflowTest(unittest.TestCase):
         runner が step の環境に入れる ACTIONS_ID_TOKEN_REQUEST_TOKEN。スクリプトは値が空の名前を探さないため、
         名前だけあって値を渡していない Secrets があると、その値は検査されない。
         """
-        check_step = next(step for step in re.split(r"\n      - ", WORKFLOW.read_text()) if "verify-build-cache-secrets.py" in step)
-        self.assertEqual(
-            set(re.search(r"SECRET_NAMES: >-\n((?: +[A-Z0-9_ ]+\n)+)", check_step).group(1).split()),
-            set(re.findall(r"^ +([A-Z0-9_]+): \$\{\{ secrets\.", check_step, flags=re.MULTILINE))
-            | {"GOOGLE_MAPS_API_KEY_IOS_DEV", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"},
-        )
+        self.assertEqual(checked_secret_names(), names_passed_from_secrets(check_step()) | {"GOOGLE_MAPS_API_KEY_IOS_DEV", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"})
 
     def test_every_secret_passed_to_a_step_is_checked(self):
         """build job の step の env に Secrets から渡す名前は、全て検査の SECRET_NAMES に入っている (Secrets を足した時に検査から漏れない)。"""
-        workflow = WORKFLOW.read_text().split("\n  session:\n")[0]
-        self.assertEqual(
-            set(re.findall(r"^ +([A-Z0-9_]+): \$\{\{ secrets\.", workflow, flags=re.MULTILINE))
-            - set(re.search(r"SECRET_NAMES: >-\n((?: +[A-Z0-9_ ]+\n)+)", workflow).group(1).split()),
-            set(),
-        )
+        self.assertEqual(names_passed_from_secrets(WORKFLOW.read_text().split("\n  session:\n")[0]) - checked_secret_names(), set())
 
     def test_steps_that_write_cache_paths_drop_oidc_request_variables(self):
         """保存するパスに書く step (pub get・ビルド) は、OIDC のトークンを取るための環境変数を消してから実行する。"""
         for command in ("flutter pub get", "flutter build ios"):
             with self.subTest(command=command):
-                step = next(step for step in re.split(r"\n      - ", WORKFLOW.read_text()) if re.search(rf"^ +{command}", step, flags=re.MULTILINE))
+                step = next(step for step in workflow_steps() if re.search(rf"^ +{command}", step, flags=re.MULTILINE))
                 self.assertLess(step.index("unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL"), step.rindex(command))
 
 
