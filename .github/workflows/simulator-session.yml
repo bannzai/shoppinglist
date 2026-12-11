@@ -11,7 +11,7 @@ on:
   # (保存はデフォルトブランチの run でだけ行われ、全ブランチのセッションの run が復元する。
   # 方式は https://github.com/bannzai/simtunnel の PROJECT.md「アプリのビルドキャッシュ」)。push の run は session job を動かさない
   push:
-    branches: [main, castle-4228-flutter-build-cache]
+    branches: [main]
   workflow_dispatch: # fork PR に Secrets を渡さないため、pull_request では起動しない
     # session / device / duration_minutes は local/simtunnel の up が常に送るため宣言必須
     # （未定義の input を送ると dispatch が拒否される）
@@ -107,7 +107,8 @@ jobs:
       # アプリ内シークレットを復元（GoogleService-Info.plist / lib/secret/secret.dart / GoogleMaps.xcconfig など）
       # Android の設定は iOS の Simulator ビルドでは使わないが、`make secret` が常に書き出すため同じ変数名で渡す。
       # job の env で渡すと、Xcode がビルドの環境変数を DerivedData (XCBuildData) に書き残し、ビルドキャッシュに入る
-      # (https://github.com/bannzai/shoppinglist/actions/runs/48645984838 で実測) ため、この step にだけ渡す
+      # (job の env で渡した https://github.com/bannzai/shoppinglist/actions/runs/48645984838 では下の検査が DerivedData の中に見つけ、
+      # この step にだけ渡した https://github.com/bannzai/shoppinglist/actions/runs/48761353576 では見つからなかった) ため、この step にだけ渡す
       - name: Restore app secrets
         env:
           FIREBASE_BASE64_IOS: ${{ secrets.FIREBASE_BASE64_IOS_DEV }}
@@ -158,8 +159,10 @@ jobs:
 
       # Actions cache は fork からの PR の run にも main のキャッシュを読ませる
       # (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching の「Restrictions for accessing a cache」)。
-      # 誰でも取得できる artifact (.app) に入っていない Secrets の値が保存するパスに入っていたら、保存の前に止める
+      # 誰でも取得できる artifact (.app) に入っていない Secrets の値が保存するパスに入っていたら、保存の前に止める。
+      # 保存の step が保存するのはデフォルトブランチの run だけのため、ブランチのセッションの run では検査しない
       - name: Verify build cache exposes no secret beyond the app
+        if: github.event_name == 'push' || github.ref_name == github.event.repository.default_branch
         env:
           FIREBASE_BASE64_IOS: ${{ secrets.FIREBASE_BASE64_IOS_DEV }}
           FIREBASE_BASE64_ANDROID: ${{ secrets.FIREBASE_BASE64_ANDROID }}
