@@ -122,13 +122,19 @@ class VerifyBuildCacheSecretsTest(unittest.TestCase):
 
     def test_truncated_gzip_file_is_searched_up_to_the_cut(self):
         """途中で切れた gzip は、展開できたところまでを探す。"""
-        (self.derived_data / "build.xcactivitylog").write_bytes(gzip.compress(SECRET.encode() + os.urandom(4096))[:-64])
-        self.assertEqual(self.run_check({"ANDROID_KEY": SECRET}).returncode, 1)
+        truncated = gzip.compress(SECRET.encode() * 200)[:-12]
+        self.assertNotIn(SECRET.encode(), truncated)
+        (self.derived_data / "build.xcactivitylog").write_bytes(truncated)
+        result = self.run_check({"ANDROID_KEY": SECRET})
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("::error::ANDROID_KEY", result.stdout)
 
     def test_broken_gzip_file_is_searched_as_is(self):
         """gzip の先頭を持つが展開できないファイルは、そのままの中身を探す。"""
         (self.derived_data / "build.xcactivitylog").write_bytes(b"\x1f\x8b" + SECRET.encode())
-        self.assertEqual(self.run_check({"ANDROID_KEY": SECRET}).returncode, 1)
+        result = self.run_check({"ANDROID_KEY": SECRET})
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("::error::ANDROID_KEY", result.stdout)
 
     def test_api_key_inside_firebase_base64_is_searched(self):
         """FIREBASE_BASE64_ の名前は、base64 を戻した中の API キーを探す。"""
@@ -169,8 +175,9 @@ class VerifyBuildCacheSecretsTest(unittest.TestCase):
         self.assertEqual(self.summary(result)["checked"], ["IOS_KEY"])
 
     def test_missing_and_empty_cache_paths_pass(self):
-        """無いパス・空のディレクトリ・空の行は、何も探さずに通す。"""
+        """無いパス・空のディレクトリ・空の行は、何も探さずに通す (空の行を作業ディレクトリの全体として探さない)。"""
         (self.root / "empty").mkdir()
+        (self.root / "not-cached.txt").write_text(SECRET)
         self.assertEqual(self.run_check({"IOS_KEY": SECRET}, cache_paths=("missing", "empty", "")).returncode, 0)
 
     def test_directory_named_like_a_value_is_not_read(self):
@@ -186,13 +193,13 @@ class VerifyBuildCacheSecretsTest(unittest.TestCase):
 
     def test_error_lists_paths_up_to_the_limit_with_total_count(self):
         """エラーの注釈は、パスを上限の 5 件まで出し、全体の件数を併記する。"""
-        for limit_and_count in ((5, 5), (5, 6)):
-            with self.subTest(limit_and_count=limit_and_count):
-                for index in range(limit_and_count[1]):
+        for file_count in (5, 6):
+            with self.subTest(file_count=file_count):
+                for index in range(file_count):
                     (self.derived_data / f"file-{index}").write_text(SECRET)
                 error = next(line for line in self.run_check({"ANDROID_KEY": SECRET}).stdout.splitlines() if line.startswith("::error::"))
-                self.assertIn(f"({limit_and_count[1]} 件)", error)
-                self.assertEqual(len(ast.literal_eval(error.split(": ", 1)[1])), limit_and_count[0])
+                self.assertIn(f"({file_count} 件)", error)
+                self.assertEqual(len(ast.literal_eval(error.split(": ", 1)[1])), 5)
 
 
 class WorkflowTest(unittest.TestCase):
@@ -218,6 +225,15 @@ class WorkflowTest(unittest.TestCase):
         check_index = next(index for index, step in enumerate(steps) if "verify-build-cache-secrets.py" in step)
         self.assertIn("if: github.event_name == 'push' || github.ref_name == github.event.repository.default_branch\n", steps[check_index])
         self.assertLess(check_index, next(index for index, step in enumerate(steps) if "build-cache-save@" in step))
+
+    def test_every_secret_passed_to_a_step_is_checked(self):
+        """build job の step の env に Secrets から渡す名前は、全て検査の SECRET_NAMES に入っている (Secrets を足した時に検査から漏れない)。"""
+        workflow = WORKFLOW.read_text().split("\n  session:\n")[0]
+        self.assertEqual(
+            set(re.findall(r"^ +([A-Z0-9_]+): \$\{\{ secrets\.", workflow, flags=re.MULTILINE))
+            - set(re.search(r"SECRET_NAMES: >-\n((?: +[A-Z0-9_ ]+\n)+)", workflow).group(1).split()),
+            set(),
+        )
 
     def test_steps_that_write_cache_paths_drop_oidc_request_variables(self):
         """保存するパスに書く step (pub get・ビルド) は、OIDC のトークンを取るための環境変数を消してから実行する。"""

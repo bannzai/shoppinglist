@@ -62,7 +62,7 @@ def searchable_bytes(path):
 def main():
     """環境変数 (冒頭の一覧) を読んで保存するパスを探し、exit code (冒頭の定義) を返す。
 
-    標準出力には、artifact の外にだけある値ごとの `::error::` と、集計の `::notice::` (GitHub Actions の注釈) を出す。
+    標準出力には、artifact の外にだけある値を持つ名前ごとの `::error::` と、集計の `::notice::` (GitHub Actions の注釈) を出す。
     値が artifact にあるかは名前ごとではなく値ごとに判定する (1 つの名前が複数の値を持つ時に、1 つが artifact にあるだけで残りを通さないため)。
     """
     app_dir = Path(os.environ["APP_DIR"]).resolve()
