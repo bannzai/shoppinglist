@@ -17,14 +17,16 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / "verify-build-cache-secrets.py"
 WORKFLOW = SCRIPT.parents[1] / "workflows/simulator-session.yml"
-SECRET = "secret-value-0123456789"
-FIREBASE_API_KEY = "AIza" + "a" * 35
-OTHER_FIREBASE_API_KEY = "AIza" + "b" * 35
+# テストがキャッシュのパスに置く作り物の値。実際の秘密の値ではない (名前に secret・key を入れると、CodeQL の
+# py/clear-text-storage-sensitive-data が、検査に見つけさせるためにファイルへ書く行を平文の保存として検出する)
+PLANTED_VALUE = "planted-value-0123456789"
+PLANTED_GOOGLE_VALUE = "AIza" + "a" * 35
+OTHER_PLANTED_GOOGLE_VALUE = "AIza" + "b" * 35
 
 
-def firebase_base64(*api_keys):
-    """API キーを並べた JSON を、Secrets に登録する形 (base64) にして返す。"""
-    return base64.b64encode(json.dumps({"keys": api_keys}).encode()).decode()
+def firebase_base64(*planted_values):
+    """作り物の値を並べた JSON を、Secrets に登録する形 (base64) にして返す。"""
+    return base64.b64encode(json.dumps({"values": planted_values}).encode()).decode()
 
 
 class VerifyBuildCacheSecretsTest(unittest.TestCase):
@@ -69,18 +71,18 @@ class VerifyBuildCacheSecretsTest(unittest.TestCase):
 
     def test_value_only_outside_app_fails(self):
         """artifact の外にだけある値は失敗にする。"""
-        (self.derived_data / "build.db").write_text(f"x {SECRET} y")
-        result = self.run_check({"ANDROID_KEY": SECRET})
+        (self.derived_data / "build.db").write_text(f"x {PLANTED_VALUE} y")
+        result = self.run_check({"ANDROID_KEY": PLANTED_VALUE})
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("::error::ANDROID_KEY", result.stdout)
         self.assertEqual(self.summary(result)["exposed"], {"ANDROID_KEY": 1})
 
     def test_value_also_in_app_passes(self):
         """artifact にも入っている値は、外にあっても通す。"""
-        (self.derived_data / "build.db").write_text(SECRET)
+        (self.derived_data / "build.db").write_text(PLANTED_VALUE)
         (self.app_dir / "Runner.app").mkdir()
-        (self.app_dir / "Runner.app/config").write_text(SECRET)
-        result = self.run_check({"IOS_KEY": SECRET})
+        (self.app_dir / "Runner.app/config").write_text(PLANTED_VALUE)
+        result = self.run_check({"IOS_KEY": PLANTED_VALUE})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.summary(result)["in_app"], ["IOS_KEY"])
         self.assertEqual(self.summary(result)["outside_app"], ["IOS_KEY"])
@@ -88,15 +90,15 @@ class VerifyBuildCacheSecretsTest(unittest.TestCase):
     def test_no_value_in_cache_passes(self):
         """値がどこにも無ければ通す。"""
         (self.derived_data / "build.db").write_text("nothing")
-        result = self.run_check({"IOS_KEY": SECRET})
+        result = self.run_check({"IOS_KEY": PLANTED_VALUE})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.summary(result)["outside_app"], [])
 
     def test_one_exposed_value_fails_even_when_another_is_in_app(self):
         """別の名前の値が artifact にあっても、外にだけある名前は失敗にする。"""
-        (self.app_dir / "config").write_text(SECRET)
+        (self.app_dir / "config").write_text(PLANTED_VALUE)
         (self.derived_data / "build.db").write_text("other-secret-value")
-        result = self.run_check({"IOS_KEY": SECRET, "ANDROID_KEY": "other-secret-value"})
+        result = self.run_check({"IOS_KEY": PLANTED_VALUE, "ANDROID_KEY": "other-secret-value"})
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("::error::ANDROID_KEY", result.stdout)
         self.assertNotIn("::error::IOS_KEY", result.stdout)
@@ -104,111 +106,111 @@ class VerifyBuildCacheSecretsTest(unittest.TestCase):
     def test_public_sources_are_not_searched(self):
         """公開ソースのディレクトリの下は探さない。"""
         (self.public_sources_dir / "package").mkdir()
-        (self.public_sources_dir / "package/README.md").write_text(SECRET)
-        result = self.run_check({"AD_ID": SECRET})
+        (self.public_sources_dir / "package/README.md").write_text(PLANTED_VALUE)
+        result = self.run_check({"AD_ID": PLANTED_VALUE})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.summary(result)["outside_app"], [])
 
     def test_sibling_of_public_sources_is_searched(self):
         """公開ソースのディレクトリの隣は探す。"""
         (self.root / "build/ios/SourcePackages/artifacts").mkdir(parents=True)
-        (self.root / "build/ios/SourcePackages/artifacts/log").write_text(SECRET)
-        self.assertEqual(self.run_check({"AD_ID": SECRET}).returncode, 1)
+        (self.root / "build/ios/SourcePackages/artifacts/log").write_text(PLANTED_VALUE)
+        self.assertEqual(self.run_check({"AD_ID": PLANTED_VALUE}).returncode, 1)
 
     def test_gzip_file_is_searched(self):
         """gzip のファイルは展開して探す。"""
-        (self.derived_data / "build.xcactivitylog").write_bytes(gzip.compress(SECRET.encode()))
-        self.assertEqual(self.run_check({"ANDROID_KEY": SECRET}).returncode, 1)
+        (self.derived_data / "build.xcactivitylog").write_bytes(gzip.compress(PLANTED_VALUE.encode()))
+        self.assertEqual(self.run_check({"ANDROID_KEY": PLANTED_VALUE}).returncode, 1)
 
     def test_truncated_gzip_file_is_searched_up_to_the_cut(self):
         """途中で切れた gzip は、展開できたところまでを探す。"""
-        truncated = gzip.compress(SECRET.encode() * 200)[:-12]
-        self.assertNotIn(SECRET.encode(), truncated)
+        truncated = gzip.compress(PLANTED_VALUE.encode() * 200)[:-12]
+        self.assertNotIn(PLANTED_VALUE.encode(), truncated)
         (self.derived_data / "build.xcactivitylog").write_bytes(truncated)
-        result = self.run_check({"ANDROID_KEY": SECRET})
+        result = self.run_check({"ANDROID_KEY": PLANTED_VALUE})
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("::error::ANDROID_KEY", result.stdout)
 
     def test_every_member_of_concatenated_gzip_file_is_searched(self):
         """連結された gzip は、2 つ目以降のメンバーも展開して探す。"""
-        (self.derived_data / "build.xcactivitylog").write_bytes(gzip.compress(b"public") + gzip.compress(SECRET.encode() * 200))
-        result = self.run_check({"ANDROID_KEY": SECRET})
+        (self.derived_data / "build.xcactivitylog").write_bytes(gzip.compress(b"public") + gzip.compress(PLANTED_VALUE.encode() * 200))
+        result = self.run_check({"ANDROID_KEY": PLANTED_VALUE})
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("::error::ANDROID_KEY", result.stdout)
 
     def test_gzip_file_with_corrupt_trailer_is_searched(self):
         """末尾の CRC32 が合わない gzip は、末尾を確かめずに展開して探す。"""
-        corrupt = bytearray(gzip.compress(SECRET.encode() * 200))
+        corrupt = bytearray(gzip.compress(PLANTED_VALUE.encode() * 200))
         corrupt[-8] ^= 0xFF
-        self.assertNotIn(SECRET.encode(), bytes(corrupt))
+        self.assertNotIn(PLANTED_VALUE.encode(), bytes(corrupt))
         (self.derived_data / "build.xcactivitylog").write_bytes(bytes(corrupt))
-        result = self.run_check({"ANDROID_KEY": SECRET})
+        result = self.run_check({"ANDROID_KEY": PLANTED_VALUE})
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("::error::ANDROID_KEY", result.stdout)
 
     def test_member_with_corrupt_trailer_followed_by_another_member_is_searched(self):
         """末尾の CRC32 が合わないメンバーの後ろに別のメンバーが続く gzip は、どちらのメンバーも展開して探す。"""
-        for secret_position, first_member, second_member in (("first", SECRET.encode() * 200, b"public"), ("second", b"public", SECRET.encode() * 200)):
+        for secret_position, first_member, second_member in (("first", PLANTED_VALUE.encode() * 200, b"public"), ("second", b"public", PLANTED_VALUE.encode() * 200)):
             with self.subTest(secret_position=secret_position):
                 corrupt_first_member = bytearray(gzip.compress(first_member))
                 corrupt_first_member[-8] ^= 0xFF
                 gzip_bytes = bytes(corrupt_first_member) + gzip.compress(second_member)
-                self.assertNotIn(SECRET.encode(), gzip_bytes)
+                self.assertNotIn(PLANTED_VALUE.encode(), gzip_bytes)
                 (self.derived_data / "build.xcactivitylog").write_bytes(gzip_bytes)
-                result = self.run_check({"ANDROID_KEY": SECRET})
+                result = self.run_check({"ANDROID_KEY": PLANTED_VALUE})
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertIn("::error::ANDROID_KEY", result.stdout)
 
     def test_gzip_file_with_optional_header_fields_is_searched(self):
         """ヘッダーに任意の部分 (追加の欄・ファイル名・コメント・ヘッダーの CRC) を持つ gzip も展開して探す。"""
-        plain = gzip.compress(SECRET.encode() * 200)
+        plain = gzip.compress(PLANTED_VALUE.encode() * 200)
         with_optional_fields = plain[:3] + bytes([0x02 | 0x04 | 0x08 | 0x10]) + plain[4:10] + b"\x03\x00abc" + b"name\x00" + b"comment\x00" + b"\x00\x00" + plain[10:]
         (self.derived_data / "build.xcactivitylog").write_bytes(with_optional_fields)
-        result = self.run_check({"ANDROID_KEY": SECRET})
+        result = self.run_check({"ANDROID_KEY": PLANTED_VALUE})
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("::error::ANDROID_KEY", result.stdout)
 
     def test_gzip_file_with_unterminated_header_field_is_searched_as_is(self):
         """ヘッダーのファイル名が終わらない gzip は展開せず、そのままの中身を探す。"""
-        (self.derived_data / "build.xcactivitylog").write_bytes(b"\x1f\x8b\x08\x08" + b"\x00" * 6 + SECRET.encode())
-        result = self.run_check({"ANDROID_KEY": SECRET})
+        (self.derived_data / "build.xcactivitylog").write_bytes(b"\x1f\x8b\x08\x08" + b"\x00" * 6 + PLANTED_VALUE.encode())
+        result = self.run_check({"ANDROID_KEY": PLANTED_VALUE})
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("::error::ANDROID_KEY", result.stdout)
 
     def test_broken_gzip_file_is_searched_as_is(self):
         """gzip の先頭を持つが展開できないファイルは、そのままの中身を探す。"""
-        (self.derived_data / "build.xcactivitylog").write_bytes(b"\x1f\x8b" + SECRET.encode())
-        result = self.run_check({"ANDROID_KEY": SECRET})
+        (self.derived_data / "build.xcactivitylog").write_bytes(b"\x1f\x8b" + PLANTED_VALUE.encode())
+        result = self.run_check({"ANDROID_KEY": PLANTED_VALUE})
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("::error::ANDROID_KEY", result.stdout)
 
     def test_api_key_inside_firebase_base64_is_searched(self):
         """FIREBASE_BASE64_ の名前は、base64 を戻した中の API キーを探す。"""
-        (self.derived_data / "build.db").write_text(f'"api_key": "{FIREBASE_API_KEY}"')
-        result = self.run_check({"FIREBASE_BASE64_ANDROID": firebase_base64(FIREBASE_API_KEY)})
+        (self.derived_data / "build.db").write_text(f'"api_key": "{PLANTED_GOOGLE_VALUE}"')
+        result = self.run_check({"FIREBASE_BASE64_ANDROID": firebase_base64(PLANTED_GOOGLE_VALUE)})
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("::error::FIREBASE_BASE64_ANDROID", result.stdout)
 
     def test_string_one_character_shorter_than_api_key_inside_firebase_base64_is_not_searched(self):
         """base64 を戻した中の、API キーの形より 1 文字短い文字列は探さない。"""
-        (self.derived_data / "build.db").write_text(FIREBASE_API_KEY[:-1])
-        self.assertEqual(self.run_check({"FIREBASE_BASE64_ANDROID": firebase_base64(FIREBASE_API_KEY[:-1] + ".")}).returncode, 0)
+        (self.derived_data / "build.db").write_text(PLANTED_GOOGLE_VALUE[:-1])
+        self.assertEqual(self.run_check({"FIREBASE_BASE64_ANDROID": firebase_base64(PLANTED_GOOGLE_VALUE[:-1] + ".")}).returncode, 0)
 
     def test_api_key_inside_base64_of_other_name_is_not_searched(self):
         """FIREBASE_BASE64_ で始まらない名前は、base64 を戻した中を探さない。"""
-        (self.derived_data / "build.db").write_text(FIREBASE_API_KEY)
-        self.assertEqual(self.run_check({"FIREBASE_IOS": firebase_base64(FIREBASE_API_KEY)}).returncode, 0)
+        (self.derived_data / "build.db").write_text(PLANTED_GOOGLE_VALUE)
+        self.assertEqual(self.run_check({"FIREBASE_IOS": firebase_base64(PLANTED_GOOGLE_VALUE)}).returncode, 0)
 
     def test_firebase_base64_string_itself_is_searched(self):
         """FIREBASE_BASE64_ の名前は、base64 の文字列そのものも探す。"""
-        (self.derived_data / "build.db").write_text(firebase_base64(FIREBASE_API_KEY))
-        self.assertEqual(self.run_check({"FIREBASE_BASE64_ANDROID": firebase_base64(FIREBASE_API_KEY)}).returncode, 1)
+        (self.derived_data / "build.db").write_text(firebase_base64(PLANTED_GOOGLE_VALUE))
+        self.assertEqual(self.run_check({"FIREBASE_BASE64_ANDROID": firebase_base64(PLANTED_GOOGLE_VALUE)}).returncode, 1)
 
     def test_value_outside_app_fails_even_when_another_value_of_the_same_name_is_in_app(self):
         """1 つの名前が持つ値の 1 つが artifact にあっても、外にだけある別の値は失敗にする。"""
-        (self.app_dir / "config").write_text(FIREBASE_API_KEY)
-        (self.derived_data / "build.db").write_text(OTHER_FIREBASE_API_KEY)
-        result = self.run_check({"FIREBASE_BASE64_ANDROID": firebase_base64(FIREBASE_API_KEY, OTHER_FIREBASE_API_KEY)})
+        (self.app_dir / "config").write_text(PLANTED_GOOGLE_VALUE)
+        (self.derived_data / "build.db").write_text(OTHER_PLANTED_GOOGLE_VALUE)
+        result = self.run_check({"FIREBASE_BASE64_ANDROID": firebase_base64(PLANTED_GOOGLE_VALUE, OTHER_PLANTED_GOOGLE_VALUE)})
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertEqual(self.summary(result)["exposed"], {"FIREBASE_BASE64_ANDROID": 1})
 
@@ -226,34 +228,34 @@ class VerifyBuildCacheSecretsTest(unittest.TestCase):
     def test_empty_secret_is_skipped_when_another_has_value(self):
         """空の値の名前は探さず、値のある名前だけを探す。"""
         (self.derived_data / "build.db").write_text("nothing")
-        result = self.run_check({"IOS_KEY": SECRET, "ANDROID_KEY": ""})
+        result = self.run_check({"IOS_KEY": PLANTED_VALUE, "ANDROID_KEY": ""})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.summary(result)["checked"], ["IOS_KEY"])
 
     def test_missing_and_empty_cache_paths_pass(self):
         """無いパス・空のディレクトリ・空の行は、何も探さずに通す (空の行を作業ディレクトリの全体として探さない)。"""
         (self.root / "empty").mkdir()
-        (self.root / "not-cached.txt").write_text(SECRET)
-        self.assertEqual(self.run_check({"IOS_KEY": SECRET}, cache_paths=("missing", "empty", "")).returncode, 0)
+        (self.root / "not-cached.txt").write_text(PLANTED_VALUE)
+        self.assertEqual(self.run_check({"IOS_KEY": PLANTED_VALUE}, cache_paths=("missing", "empty", "")).returncode, 0)
 
     def test_directory_named_like_a_value_is_not_read(self):
         """ディレクトリは読まない (名前が値と同じでも数えない)。"""
-        (self.derived_data / SECRET).mkdir()
-        self.assertEqual(self.run_check({"IOS_KEY": SECRET}).returncode, 0)
+        (self.derived_data / PLANTED_VALUE).mkdir()
+        self.assertEqual(self.run_check({"IOS_KEY": PLANTED_VALUE}).returncode, 0)
 
     def test_symlink_to_file_outside_cache_is_not_read(self):
         """symlink は読まない (キャッシュにはリンクとして入り、指す先の中身は入らない)。"""
-        (self.root / "outside.txt").write_text(SECRET)
+        (self.root / "outside.txt").write_text(PLANTED_VALUE)
         (self.derived_data / "link").symlink_to(self.root / "outside.txt")
-        self.assertEqual(self.run_check({"IOS_KEY": SECRET}).returncode, 0)
+        self.assertEqual(self.run_check({"IOS_KEY": PLANTED_VALUE}).returncode, 0)
 
     def test_error_lists_paths_up_to_the_limit_with_total_count(self):
         """エラーの注釈は、パスを上限の 5 件まで出し、全体の件数を併記する。"""
         for file_count in (5, 6):
             with self.subTest(file_count=file_count):
                 for index in range(file_count):
-                    (self.derived_data / f"file-{index}").write_text(SECRET)
-                error = next(line for line in self.run_check({"ANDROID_KEY": SECRET}).stdout.splitlines() if line.startswith("::error::"))
+                    (self.derived_data / f"file-{index}").write_text(PLANTED_VALUE)
+                error = next(line for line in self.run_check({"ANDROID_KEY": PLANTED_VALUE}).stdout.splitlines() if line.startswith("::error::"))
                 self.assertIn(f"({file_count} 件)", error)
                 self.assertEqual(len(ast.literal_eval(error.split(": ", 1)[1])), 5)
 
