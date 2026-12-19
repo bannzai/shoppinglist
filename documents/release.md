@@ -1,6 +1,6 @@
 # 配布手順 (flutter-deploy)
 
-iOS (TestFlight) と Android (Google Play internal トラック) への配布は、GitHub Actions の `flutter-deploy` ワークフロー (`.github/workflows/flutter-deploy.yml`) で行う。配布は prod 環境のみ (ADR 0030)。
+iOS (TestFlight) と Android (Google Play internal トラック) への配布は、GitHub Actions の `flutter-deploy` ワークフロー (`.github/workflows/flutter-deploy.yml`) で行う。署名の証明書・配布 profile・App Store Connect API Key・Android の `key.properties` を CI の Secrets から復元して使うため (ADR 0018)。配布は prod 環境のみ (ADR 0030)。
 
 ## 起動方法
 
