@@ -26,7 +26,7 @@
 
 ## 次工程
 
-1. `cpp_create.sh grocery-202610 --locale ja --template-version d1798b0a-d8f7-4a62-b31c-51d262e7744e` で作成 (2026-10-07 時点では Apple 側の一時障害 `ENTITY_ERROR.RELATIONSHIP.REQUIRED` で作成できず、再試行中)
-2. `cpp_apply_config.sh --config cpp/config.json` で promotionalText と keywords を適用
-3. `asset_library_set_placement.sh --target cpp` で header / search results を配置し、ユーザー確認後に `cpp_submit.sh <CPP_ID>` で提出
-4. 承認後、App Analytics で CPP ごとの impressions / CVR を計測
+1. 済 (2026-10-07): `cpp_create.sh grocery-202610 --locale ja --template-version d1798b0a-d8f7-4a62-b31c-51d262e7744e` で作成した。CPP_ID は 0e9a0d08-bb99-4da7-bde0-75baec2899eb (10-07 の朝に Apple 側が 409 `ENTITY_ERROR.RELATIONSHIP.REQUIRED` を返したが、同日夕方の再試行で通った)
+2. 済 (2026-10-07): `cpp_apply_config.sh --config cpp/config.json` で promotionalText と keywords を適用した
+3. 済 (2026-10-07 に配置、2026-12-18 に提出): header / search results を ja・en-US に配置し、owner の確認の後に `cpp_submit.sh` で既定ページ用の画像と一緒に審査に提出した (reviewSubmission 5d0105b2-65cc-433b-af5c-3fae91beaf11)
+4. 承認後、App Analytics で CPP ごとの impressions / CVR を計測する (castle issue https://github.com/bannzai/castle/issues/4535 )
