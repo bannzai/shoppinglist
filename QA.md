@@ -15,7 +15,7 @@ last_verified_at: null
 
 ## 起動方法
 
-シミュレータは /sim-manager（sim-boot）で起動する。アプリは `flutter run` で起動する（ビルド済みアプリの単独起動は LaunchImage で停止するため不可）。
+シミュレータをどのマシンで動かすかは AGENTS.md の「テスト方針」に従う。ローカルのシミュレータを使う時は /sim-manager（sim-boot）で起動し、アプリは下の `flutter run` で起動する（ビルド済みアプリの単独起動は LaunchImage で停止するため不可）。simtunnel を使う時は、シミュレータが GitHub Actions の runner 上にあり下の `flutter run -d <UDID>` では届かないため、AGENTS.md の「テスト方針」の simtunnel の手順で起動する。
 
 ```bash
 # dev 直結（VS Code: shoppinglist(dev) 構成と同一）
@@ -38,7 +38,7 @@ flutter run --debug -d <UDID> \
 
 ## 動作確認手段
 
-- シミュレータ管理: /sim-manager（iOS 18.x を使う。iOS 26.x beta は WebDriverAgent が不安定）
+- ローカルのシミュレータ管理: /sim-manager（iOS 18.x を使う。iOS 26.x beta は WebDriverAgent が不安定）
 - インタラクティブ UI 検証: /verify-ui-mobile-mcp
 - E2E: /flutter-maestro（フロー新規作成は /maestro-flow-writer）。既存フローは `maestro/flows/` 配下
 - UI の条件分岐検証は mobile-mcp / maestro より先に widget test（`flutter test`）で書けないか検討する
