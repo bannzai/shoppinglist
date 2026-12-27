@@ -39,7 +39,7 @@ const screenshotCopies = <String, List<ScreenshotCopy>>{
     ),
     ScreenshotCopy(
       headline: '買い物メモを\n読み取って取り込み',
-      subheadline: '紙のメモを撮るだけで、AI がリストにします',
+      subheadline: '紙のメモを撮るだけで AI がリストにします',
     ),
     ScreenshotCopy(
       headline: 'AI が売り場まで\n振り分ける',
