@@ -53,6 +53,7 @@ launched_at: 2026-08-20   # 公開日 (YYYY-MM-DD)。App Store の初回公開�
 | 2026-10-27 | 判定日 | 継続。判定基準の 3 行すべてが継続のしきい値内 (値は `documents/loop/metrics-2026-10-27.json`)。iOS の FATAL クラッシュ issue はどちらもウィジェット拡張の Firestore の後始末によるもので、修正を #718 で無人実装中。上位の issue のイベント数が転換の条件 (1 件で 100 超) に近づいているため、次の判定日までに #718 を含む版をリリースできるかを優先して見る。ストアの公開版は 1.0 のままで、リリースは「ユーザー作業の一覧」#657 の扱いが決まるまで止まっている | agent |
 | 2026-11-16 | 無人実装 (#781) | Siri・ショートカットからのアイテムの追加は、端末がロックされていても実行できる (`authenticationPolicy` を `.alwaysAllowed` と明示)。料理中や運転中など手が使えない時に声だけで追加するのが目的のため。ロック中に持ち主以外が追加でき、返答に買い物リストの名前が出ることは、買い物リストの内容がセンシティブでない (`.claude/rules/firestore-rules-simplicity.md`) ことから受け入れた。`.requiresAuthentication` に変えればロックの解除を求める形に戻せる | agent |
 | 2026-11-16 | 無人実装 (#781) | Siri・ショートカットからのアイテムの追加で、issue に無かった 3 点を決めた。(1) 名前は前後の空白と改行を落として書き込む。(2) オフラインの時は書き込みを溜めず、Firestore のエラーを返す (買い物リストがサーバーにあることを確かめてから書くため。溜めた書き込みは intent のプロセスが終わると消える)。(3) 追加できた時は「<名前>を<リスト名>に追加しました」を返し、ホーム画面のウィジェットを更新する。どれもコードの変更だけで変えられる | agent |
+| 2026-12-27 | 無人実装 (#783) | 2026-11-16 に決めた「オフラインの時は書き込みを溜めず、Firestore のエラーを返す」(#781) を変えず、前提にした Firebase iOS SDK の挙動の出典を足した。サーバーを指定した読み取りは、サーバーに届かないとエラーになる ( https://github.com/firebase/firebase-ios-sdk/blob/12.19.3/Firestore/Source/Public/FirebaseFirestore/FIRFirestoreSource.h#L36-L41 )。メモリキャッシュに溜めた書き込みは、アプリの再起動をまたいで残らない ( https://github.com/firebase/firebase-ios-sdk/blob/12.19.3/Firestore/Source/Public/FirebaseFirestore/FIRLocalCacheSettings.h#L118-L119 )。どちらも SDK 12.19.3 のヘッダーの記述で、端末をオフラインにした実測はしていない | agent |
 
 ## agent に任せること
 
