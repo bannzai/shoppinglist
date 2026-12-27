@@ -4,8 +4,8 @@ castle issue https://github.com/bannzai/castle/issues/1503 の「各リポジト
 
 ## 方針
 
-- 画像内に文字を入れない (Apple は画像内テキストを対応する全言語でローカライズするよう求めるため。検索結果ではアプリ名とサブタイトルが画像の横に出る)
-- 1 つの訴求 (1 つのアイデア) を、中央に小さく置いた 1 組のモチーフで表す (Apple の header の指針「単一の明確なアイデアに絞る」「視覚的に混雑させない」)
+- 画像内に文字を入れない (Apple は、画像にテキストを使うなら対応する全言語でローカライズするよう案内しているため。「Be sure to localize for all languages your app supports」 https://developer.apple.com/app-store/asset-best-practices/ の「Be intentional with your text」、2026-12-28 に確認)
+- 1 つの訴求 (1 つのアイデア) を、中央に小さく置いた 1 組のモチーフで表す (Apple の header の指針「Focus on a single, clear idea. Visually dense or cluttered assets dilute your impact」 https://developer.apple.com/app-store/asset-best-practices/ の「Product page header」、2026-12-28 に確認)
 - 16:9 で 4K 生成した 1 枚から、header (21:9、3840x1646) と search results (3:2、3840x2560) を中央クロップで作る。被写体は両方の Art Safe Area の共通部分に収める。範囲は中央クロップ前の 16:9 の生成元の座標系で、高さ 38〜62%・幅 34〜66% (各 `prompt.txt` の Composition rule と同じ値。header へのクロップで高さの比率は約 1.3 倍に広がるため、生成元で高さの中央 40% を使うと header の Art Safe Area を超える)
 - 避ける見た目は `~/.claude/documents/guides/visual-patterns-to-avoid.md` の「画像」の項目 (グラデーション・ツヤのある 3D・ネオン・金属・パステル・人物・既定の記号の寄せ集め)
 
