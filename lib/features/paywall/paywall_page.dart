@@ -25,6 +25,7 @@ class PaywallPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    analytics.logEvent(name: 'paywall_shown', parameters: null);
     final tokens = context.appTheme;
     final neutral = tokens.neutral;
     final offerings = ref.watch(offeringsProvider);
@@ -499,14 +500,14 @@ class _PaywallPackageTile extends ConsumerWidget {
               final paywallRoute = ModalRoute.of(context);
               try {
                 final completed = await purchase.call(context.l10n, package);
+                if (!context.mounted) {
+                  return;
+                }
                 if (completed) {
                   analytics.logEvent(
                     name: 'paywall_purchase_success',
-                    parameters: {'packageType': package.packageType.name},
+                    parameters: null,
                   );
-                }
-                if (!context.mounted) {
-                  return;
                 }
                 if (completed) {
                   ScaffoldMessenger.of(context).showSnackBar(
