@@ -1,6 +1,6 @@
 ---
 status: launched          # evaluating | building | launched | pivoting | retiring | retired
-decision_date: 2026-11-10 # 次の判定日 (YYYY-MM-DD)。判定のたびに cycle_days 後へ進める
+decision_date: 2027-01-05 # 次の判定日 (YYYY-MM-DD)。判定のたびに cycle_days 後へ進める
 cycle_days: 14            # 判定の周期 (7 または 14)
 veto_wait_hours: 12       # 公開後の無人ループの拒否権の待ち時間 (既定 12)
 daily_issue_cap: 3        # 1 日に生成してよい改善 issue の上限 (意味の門。既定 3)
@@ -54,6 +54,7 @@ launched_at: 2026-08-20   # 公開日 (YYYY-MM-DD)。App Store の初回公開�
 | 2026-11-16 | 無人実装 (#781) | Siri・ショートカットからのアイテムの追加は、端末がロックされていても実行できる (`authenticationPolicy` を `.alwaysAllowed` と明示)。料理中や運転中など手が使えない時に声だけで追加するのが目的のため。ロック中に持ち主以外が追加でき、返答に買い物リストの名前が出ることは、買い物リストの内容がセンシティブでない (`.claude/rules/firestore-rules-simplicity.md`) ことから受け入れた。`.requiresAuthentication` に変えればロックの解除を求める形に戻せる | agent |
 | 2026-11-16 | 無人実装 (#781) | Siri・ショートカットからのアイテムの追加で、issue に無かった 3 点を決めた。(1) 名前は前後の空白と改行を落として書き込む。(2) オフラインの時は書き込みを溜めず、Firestore のエラーを返す (買い物リストがサーバーにあることを確かめてから書くため。溜めた書き込みは intent のプロセスが終わると消える)。(3) 追加できた時は「<名前>を<リスト名>に追加しました」を返し、ホーム画面のウィジェットを更新する。どれもコードの変更だけで変えられる | agent |
 | 2026-12-27 | 無人実装 (#783) | 2026-11-16 に決めた「オフラインの時は書き込みを溜めず、Firestore のエラーを返す」(#781) を変えず、前提にした Firebase iOS SDK の挙動の出典を足した。サーバーを指定した読み取りは、サーバーに届かないとエラーになる ( https://github.com/firebase/firebase-ios-sdk/blob/12.19.3/Firestore/Source/Public/FirebaseFirestore/FIRFirestoreSource.h#L36-L41 )。メモリキャッシュに溜めた書き込みは、アプリの再起動をまたいで残らない ( https://github.com/firebase/firebase-ios-sdk/blob/12.19.3/Firestore/Source/Public/FirebaseFirestore/FIRLocalCacheSettings.h#L118-L119 )。どちらも SDK 12.19.3 のヘッダーの記述で、端末をオフラインにした実測はしていない | agent |
+| 2026-12-28 | 判定日 | 継続 (判定日は 2026-11-10。ループが 2026-11-02 を最後に止まっていたため、この日に判定した)。判定基準の 3 行すべてが継続のしきい値内 (値は `documents/loop/metrics-2026-11-10.json`)。転換の条件 (上位 issue のイベント数が 1 件で 100 超) には iOS のウィジェット拡張のクラッシュが当たったままだが、修正 (#718、PR #722) は main にあり、発生しているのは公開版の 1.0.0 のため、修正 issue を重ねずリリースで届ける。リリースが進まない原因は、このリポジトリに GitHub Release・タグが 1 つも無く、週次リリース確認がリリース候補を出さないこと (`build-report.sh` の実行で確認)。公開済みの 1.0.0 の GitHub Release を作る issue を出し、次の週次リリース確認からリリース候補が出るようにする | agent |
 
 ## agent に任せること
 
