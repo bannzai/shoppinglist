@@ -85,13 +85,19 @@ struct ShoppinglistAppShortcuts: AppShortcutsProvider {
 /// intent 専用の FirebaseApp の名前。
 private let appIntentFirebaseAppName = "app-intent"
 
-/// intent 専用の FirebaseApp を作る処理を直列にするロック。同じ名前で 2 回 configure すると SDK が Swift から捕まえられない例外を投げるため。
+/// intent 専用の FirebaseApp を作る処理を直列にするロック。App Extension でないプロセスで同じ名前の app を 2 回 configure すると、
+/// SDK が NSException を投げるため (`appWasConfiguredTwice`: https://github.com/firebase/firebase-ios-sdk/blob/12.19.3/FirebaseCore/Sources/FIRApp.m#L209-L220 )。
+/// Swift には Objective-C の例外から安全に復帰する方法が無い ( https://developer.apple.com/documentation/swift/handling-cocoa-errors-in-swift )。
 private let appIntentFirebaseAppLock = NSLock()
 
 /// intent 専用の FirebaseApp を返す。アプリの GoogleService-Info.plist を読めない時は nil。
 ///
 /// 既定の FirebaseApp は Flutter (Dart) が永続キャッシュの Firestore で使う。同じ app の Firestore に intent から
 /// メモリキャッシュの settings を入れると、どちらが先に Firestore を使い始めたかで Dart 側の設定が変わるか SDK が例外を投げるため、app を分ける。
+/// - Firestore のインスタンスは最初の操作の後に違う settings を入れると例外を投げ、その前なら後から入れた settings に置き換わる
+///   (`Firestore::set_settings`: https://github.com/firebase/firebase-ios-sdk/blob/12.19.3/Firestore/core/src/api/firestore.cc#L122-L137 )
+/// - Dart 側も、app の Firestore を最初に使う時に自分の settings を入れる
+///   ( https://github.com/firebase/flutterfire/blob/cloud_firestore-v6.10.2/packages/cloud_firestore/cloud_firestore/ios/cloud_firestore/Sources/cloud_firestore/FLTFirebaseFirestorePlugin.m#L289-L292 )
 private func appIntentFirebaseApp() -> FirebaseApp? {
     appIntentFirebaseAppLock.lock()
     defer { appIntentFirebaseAppLock.unlock() }
@@ -106,7 +112,8 @@ private func appIntentFirebaseApp() -> FirebaseApp? {
 /// アプリにログイン中のユーザーとして、買い物リストの末尾にアイテムを 1 件追加して Firestore に書き込み、書き込んだアイテムの名前を返す。
 ///
 /// 書き込まずに返す条件は `addShoppingListItem` と同じ。買い物リストの有無と末尾の order はサーバーから読むため、
-/// オフラインの時は書き込みを溜めずに Firestore のエラーを投げる。
+/// オフラインの時は書き込みを溜めずに Firestore のエラーを投げる (`source: .server` はサーバーに届かないとエラーになる:
+/// https://github.com/firebase/firebase-ios-sdk/blob/12.19.3/Firestore/Source/Public/FirebaseFirestore/FIRFirestoreSource.h#L36-L41 。端末をオフラインにした実測はしていない)。
 func addShoppingListItemToFirestore(itemName: String, groupID: String, shoppingListID: String) async throws -> String {
     guard let app = appIntentFirebaseApp() else { throw ShoppingListItemAdditionError.firebaseUnavailable }
     let auth = Auth.auth(app: app)

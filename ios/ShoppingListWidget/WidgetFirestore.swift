@@ -3,7 +3,8 @@ import FirebaseFirestore
 import Foundation
 
 /// Firestore の settings を変える処理を直列にするロック。settings は app の Firestore が最初の操作を始める前にしか変えられず、
-/// 始まった後に違う settings を入れると SDK が Swift から捕まえられない例外を投げるため、確認と変更の間に別の呼び出しを挟ませない。
+/// 始まった後に違う settings を入れると SDK が例外を投げ (`Firestore::set_settings`: https://github.com/firebase/firebase-ios-sdk/blob/12.19.3/Firestore/core/src/api/firestore.cc#L122-L137 )、
+/// Swift には Objective-C の例外から安全に復帰する方法が無い ( https://developer.apple.com/documentation/swift/handling-cocoa-errors-in-swift ) ため、確認と変更の間に別の呼び出しを挟ませない。
 private let widgetFirestoreSettingsLock = NSLock()
 
 /// app の Firestore を、ローカルキャッシュをメモリだけに置く設定にして返す。
