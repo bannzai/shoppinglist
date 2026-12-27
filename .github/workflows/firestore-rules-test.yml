@@ -38,11 +38,11 @@ jobs:
         node-version: '22'
         cache: 'npm'
         cache-dependency-path: firebase/firestore-rules-test/package-lock.json
-    # Firebase CLI 15 系の Firestore Emulator は JDK 21 未満を拒否する (firebase/firestore-rules-test/README.md の「前提」)
+    # 必要な JDK は Firebase CLI の major で変わる (15 系は 21 以上、16 系は 25 以上) ため、CLI の major と組で決める
     - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         distribution: temurin
         java-version: '21'
-    - run: npm install -g firebase-tools
+    - run: npm install -g firebase-tools@15
     - run: npm ci
     - run: npm test
