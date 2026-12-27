@@ -9,6 +9,7 @@ import gzip
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -162,13 +163,17 @@ class VerifyBuildCacheSecretsTest(unittest.TestCase):
                 self.assertIn("::error::ANDROID_KEY", result.stdout)
 
     def test_gzip_file_with_optional_header_fields_is_searched(self):
-        """ヘッダーに任意の部分 (追加の欄・ファイル名・コメント・ヘッダーの CRC) を持つ gzip も展開して探す。"""
+        """ヘッダーに任意の部分 (追加の欄・ファイル名・コメント・ヘッダーの CRC) を持つ gzip も展開して探す。
+
+        追加の欄だけの場合も確かめる (後ろにファイル名が続くと、欄の長さを読み違えても、名前の終わりを探す処理が正しい位置に戻すため)。
+        """
         plain = gzip.compress(PLANTED_VALUE.encode() * 200)
-        with_optional_fields = plain[:3] + bytes([0x02 | 0x04 | 0x08 | 0x10]) + plain[4:10] + b"\x03\x00abc" + b"name\x00" + b"comment\x00" + b"\x00\x00" + plain[10:]
-        (self.derived_data / "build.xcactivitylog").write_bytes(with_optional_fields)
-        result = self.run_check({"ANDROID_KEY": PLANTED_VALUE})
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("::error::ANDROID_KEY", result.stdout)
+        for flags, optional_fields in ((0x04, b"\x03\x00abc"), (0x02 | 0x04 | 0x08 | 0x10, b"\x03\x00abc" + b"name\x00" + b"comment\x00" + b"\x00\x00")):
+            with self.subTest(flags=flags):
+                (self.derived_data / "build.xcactivitylog").write_bytes(plain[:3] + bytes([flags]) + plain[4:10] + optional_fields + plain[10:])
+                result = self.run_check({"ANDROID_KEY": PLANTED_VALUE})
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("::error::ANDROID_KEY", result.stdout)
 
     def test_gzip_file_with_unterminated_header_field_is_searched_as_is(self):
         """ヘッダーのファイル名が終わらない gzip は展開せず、そのままの中身を探す。"""
@@ -176,6 +181,15 @@ class VerifyBuildCacheSecretsTest(unittest.TestCase):
         result = self.run_check({"ANDROID_KEY": PLANTED_VALUE})
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("::error::ANDROID_KEY", result.stdout)
+
+    def test_gzip_file_cut_within_or_right_after_fixed_header_does_not_stop_check(self):
+        """gzip の必ずあるヘッダー (10 バイト) の途中か直後で切れたファイルがあっても、検査は落ちずに終わる。"""
+        for byte_count in (2, 3, 9, 10):
+            with self.subTest(byte_count=byte_count):
+                (self.derived_data / "build.xcactivitylog").write_bytes(gzip.compress(b"public")[:byte_count])
+                result = self.run_check({"ANDROID_KEY": PLANTED_VALUE})
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(self.summary(result)["outside_app"], [])
 
     def test_broken_gzip_file_is_searched_as_is(self):
         """gzip の先頭を持つが展開できないファイルは、そのままの中身を探す。"""
@@ -250,19 +264,25 @@ class VerifyBuildCacheSecretsTest(unittest.TestCase):
         self.assertEqual(self.run_check({"IOS_KEY": PLANTED_VALUE}).returncode, 0)
 
     def test_error_lists_paths_up_to_the_limit_with_total_count(self):
-        """エラーの注釈は、パスを上限の 5 件まで出し、全体の件数を併記する。"""
-        for file_count in (5, 6):
+        """エラーの注釈は、パスをスクリプトの上限の件数まで出し、全体の件数を併記する。"""
+        reported_path_limit = runpy.run_path(str(SCRIPT))["REPORTED_PATH_LIMIT"]
+        for file_count in (reported_path_limit, reported_path_limit + 1):
             with self.subTest(file_count=file_count):
                 for index in range(file_count):
                     (self.derived_data / f"file-{index}").write_text(PLANTED_VALUE)
                 error = next(line for line in self.run_check({"ANDROID_KEY": PLANTED_VALUE}).stdout.splitlines() if line.startswith("::error::"))
                 self.assertIn(f"({file_count} 件)", error)
-                self.assertEqual(len(ast.literal_eval(error.split(": ", 1)[1])), 5)
+                self.assertEqual(len(ast.literal_eval(error.split(": ", 1)[1])), reported_path_limit)
+
+
+def workflow_parts_around_session_job():
+    """workflow を session job の見出しで分け、前 (workflow 全体の指定と build job) と後ろ (session job の中身) の 2 つの文字列を返す。"""
+    return WORKFLOW.read_text().split("\n  session:\n")
 
 
 def workflow_steps():
-    """workflow の step ごとの文字列を、ファイルに書かれた順に返す (先頭の要素は最初の step より前の部分)。"""
-    return re.split(r"\n      - ", WORKFLOW.read_text())
+    """build job の step ごとの文字列を、ファイルに書かれた順に返す (先頭の要素は最初の step より前の部分)。"""
+    return re.split(r"\n      - ", workflow_parts_around_session_job()[0])
 
 
 def step_index(marker):
@@ -322,7 +342,23 @@ class WorkflowTest(unittest.TestCase):
 
     def test_every_secret_passed_to_a_step_is_checked(self):
         """build job の step の env に Secrets から渡す名前は、全て検査の SECRET_NAMES に入っている (Secrets を足した時に検査から漏れない)。"""
-        self.assertEqual(names_passed_from_secrets(WORKFLOW.read_text().split("\n  session:\n")[0]) - checked_secret_names(), set())
+        self.assertEqual(names_passed_from_secrets(workflow_parts_around_session_job()[0]) - checked_secret_names(), set())
+
+    def test_secrets_are_not_passed_to_whole_build_job(self):
+        """Secrets は build job の step の中だけで参照し、job か workflow の全体に効く指定では参照しない。
+
+        job の env で渡した値は、Xcode が DerivedData に書き残してビルドキャッシュに入る (workflow の「Restore app secrets」のコメント)。
+        step の env の値は 10 文字以上の字下げで書かれるため、それより浅い行を、job か workflow の全体に効く指定とみなす。
+        """
+        self.assertEqual(re.findall(r"^ {0,9}(?![ #]).*\$\{\{.*\bsecrets\b.*", workflow_parts_around_session_job()[0], flags=re.MULTILINE), [])
+
+    def test_artifact_is_uploaded_only_on_manual_run(self):
+        """artifact を上げる step は、手動起動の run でだけ動く (push の run には artifact を使う session job が無い)。"""
+        self.assertRegex(workflow_steps()[step_index("actions/upload-artifact@")], r"(?m)^(?: {8})?if: github\.event_name == 'workflow_dispatch'$")
+
+    def test_session_job_runs_only_on_manual_run(self):
+        """session job は、手動起動の run でだけ動く (push の run ではセッションの入力が無い)。"""
+        self.assertRegex(workflow_parts_around_session_job()[1], r"(?m)^ {4}if: github\.event_name == 'workflow_dispatch'$")
 
     def test_steps_that_write_cache_paths_drop_oidc_request_variables(self):
         """保存するパスに書く step (pub get・ビルド) は、OIDC のトークンを取るための環境変数を消してから実行する。"""
