@@ -12,7 +12,7 @@
 - 既定の製品ページの訴求 (家族と、ひとつの買い物リスト) は `appstore/creative-assets/default/` (和紙の地にクリップボードのチェックリストとトートバッグ) で表す。配色は `lib/style/tokens.dart` の和紙・墨・朱
 - スクリーンショットは新規に作らず、公開中のバージョン (1.0) を雛形 (`cpp_create.sh --template-version`) に複製する。CPP 固有の差分は promotionalText・keywords・Creative Asset
 - キーワードは承認済みの最新バージョンの Keywords の語句だけ割り当てられる (Apple のヘルプ「You can assign keywords from your latest approved app version to a custom product page」 https://developer.apple.com/help/app-store-connect/create-custom-product-pages/configure-multiple-product-page-versions/ 、2026-12-28 に確認)
-- アプリの新バージョンが承認された後は `cpp_apply_config.sh` を再実行し、割り当てを `cpp/config.json` に揃える (config との差分だけを書くため、割り当てが残っていても再実行してよい)。承認で割り当てが消えるかは未確認で、消えた時に備えた手順
+- アプリの新バージョンが承認された後は `cpp_apply_config.sh` を再実行し、割り当てを `cpp/config.json` に揃える (キーワードは config との差分だけを書くため、割り当てが残っていても再実行してよい)。承認で割り当てが消えるかは未確認で、消えた時に備えた手順
   - 消えるとする情報: Yodel Mobile の記事「If the app is updated and a new version is approved, previous keyword selections disappear and need to be reassigned manually」 https://yodelmobile.com/apple-custom-product-pages-now-target-keywords/ 。上の Apple のヘルプには、消えるとも残るとも書かれていない (どちらも 2026-12-28 に確認)
   - 消えなかった可能性を示す実測: Focus では新バージョンの公開 (2026-10-13) の後の 2026-11-04 に、CPP の全 28 ローカライズの割り当てが config と一致していた ( https://github.com/bannzai/Focus/issues/983#issuecomment-6611921749 )。その間に割り当て直していないことは確かめきれていない
 - 対象 locale は ja と en-US (公開中バージョンのローカライズはこの 2 つ)
