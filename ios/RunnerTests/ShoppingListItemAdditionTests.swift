@@ -24,7 +24,7 @@ class ShoppingListItemAdditionTests: XCTestCase {
   private func comparableFirestoreValue(value: Any) -> Any {
     switch value {
     case is Timestamp: return "<client timestamp>"
-    case is FieldValue: return "<server timestamp>"
+    case let fieldValue as FieldValue where fieldValue == FieldValue.serverTimestamp(): return "<server timestamp>"
     default: return value
     }
   }
@@ -78,6 +78,14 @@ class ShoppingListItemAdditionTests: XCTestCase {
       try XCTUnwrap(result.writes.first).documentData.mapValues { comparableFirestoreValue(value: $0) } as NSDictionary,
       document as NSDictionary
     )
+  }
+
+  /// サーバーの時刻ではない FieldValue (フィールドの削除等) を、fixture との照合でサーバーの時刻として扱わないこと
+  func testComparableFirestoreValueReplacesOnlyServerTimestamp() {
+    XCTAssertEqual(comparableFirestoreValue(value: FieldValue.serverTimestamp()) as? String, "<server timestamp>")
+    for fieldValue in [FieldValue.delete(), FieldValue.increment(Int64(1))] {
+      XCTAssertEqual(comparableFirestoreValue(value: fieldValue) as? FieldValue, fieldValue)
+    }
   }
 
   /// アイテムが 1 件も無いリストでは order が 0 になること (アプリの nextOrder と同じ)
