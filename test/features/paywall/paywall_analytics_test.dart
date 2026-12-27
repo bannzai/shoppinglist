@@ -16,6 +16,7 @@ import '../../helpers/localized_test_app.dart';
 
 /// Firebase に送らず、送信を頼まれたイベントを順に溜める Analytics。
 class _RecordingAnalytics extends Analytics {
+  /// 送信を頼まれた順に並ぶイベントの名前とパラメーター。
   final events = <({String name, Map<String, Object>? parameters})>[];
 
   @override
@@ -31,14 +32,17 @@ class _RecordingAnalytics extends Analytics {
 class _FakePurchase extends Purchase {
   _FakePurchase({required this.result});
 
+  /// 購入の処理の結果。完了させるまで購入の途中の状態が続く。
   final Completer<bool> result;
 
   @override
   Future<bool> call(AppLocalizations l10n, Package package) => result.future;
 }
 
+/// Package の生成に要る、プランの提示元の情報。
 const _offeringContext = PresentedOfferingContext('default', null, null);
 
+/// 案内の画面に出す月額のプラン。
 const _monthlyPackage = Package(
   'monthly',
   PackageType.monthly,
@@ -46,6 +50,7 @@ const _monthlyPackage = Package(
   _offeringContext,
 );
 
+/// 案内の画面に出す年額のプラン。
 const _annualPackage = Package(
   'annual',
   PackageType.annual,
@@ -67,6 +72,7 @@ void main() {
     analytics = originalAnalytics;
   });
 
+  /// [eventName] のイベントのパラメーターを送られた順に返す。長さが送られた回数になる。
   List<Map<String, Object>?> parametersOf({required String eventName}) => [
     for (final event in recordingAnalytics.events)
       if (event.name == eventName) event.parameters,
@@ -109,6 +115,9 @@ void main() {
     expect(find.byType(PaywallPage), findsOneWidget);
   }
 
+  /// 案内の画面を開いて [package] の購入ボタンを押し、購入の途中の状態にする。
+  ///
+  /// 戻り値を完了させると購入の処理が終わる。
   Future<Completer<bool>> openPaywallAndTapSubscribe(
     WidgetTester tester, {
     required Package package,
@@ -177,12 +186,10 @@ void main() {
       testWidgets(
         '購入の処理が true を返すと packageType (${package.packageType.name}) 付きで 1 回送られる',
         (tester) async {
-          final purchaseResult = await openPaywallAndTapSubscribe(
+          (await openPaywallAndTapSubscribe(
             tester,
             package: package,
-          );
-
-          purchaseResult.complete(true);
+          )).complete(true);
           await tester.pumpAndSettle();
 
           expect(find.byType(PaywallPage), findsNothing);
@@ -194,12 +201,10 @@ void main() {
     }
 
     testWidgets('購入の処理が false を返すと送られない', (tester) async {
-      final purchaseResult = await openPaywallAndTapSubscribe(
+      (await openPaywallAndTapSubscribe(
         tester,
         package: _monthlyPackage,
-      );
-
-      purchaseResult.complete(false);
+      )).complete(false);
       await tester.pumpAndSettle();
 
       expect(find.byType(PaywallPage), findsOneWidget);
@@ -207,12 +212,10 @@ void main() {
     });
 
     testWidgets('購入の処理が例外を投げると送られない', (tester) async {
-      final purchaseResult = await openPaywallAndTapSubscribe(
+      (await openPaywallAndTapSubscribe(
         tester,
         package: _monthlyPackage,
-      );
-
-      purchaseResult.completeError(const FormatException('購入に失敗'));
+      )).completeError(const FormatException('購入に失敗'));
       await tester.pumpAndSettle();
 
       expect(find.byType(SnackBar), findsOneWidget);
