@@ -38,8 +38,8 @@ const screenshotCopies = <String, List<ScreenshotCopy>>{
       subheadline: '一度登録すれば、次からは勝手にまとまる',
     ),
     ScreenshotCopy(
-      headline: 'レシートや広告を\n撮るだけで追加',
-      subheadline: 'AI が品名を読み取ってリストにします',
+      headline: '買い物メモを\n読み取って取り込み',
+      subheadline: '紙のメモを撮るだけで、AI がリストにします',
     ),
     ScreenshotCopy(
       headline: 'AI が売り場まで\n振り分ける',
@@ -57,8 +57,8 @@ const screenshotCopies = <String, List<ScreenshotCopy>>{
       subheadline: 'Keywords file new items automatically',
     ),
     ScreenshotCopy(
-      headline: 'Snap a receipt,\nget your list',
-      subheadline: 'AI reads the item names for you',
+      headline: 'Scan your\nhandwritten list',
+      subheadline: 'AI turns your paper list into items',
     ),
     ScreenshotCopy(
       headline: 'AI sorts them\ninto aisles',
