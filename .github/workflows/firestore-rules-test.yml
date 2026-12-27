@@ -1,0 +1,48 @@
+name: firestore-rules-test
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'firebase/firestore-rules-test/**'
+      - 'firebase/*.rules'
+      - 'firebase/firebase.json'
+      - '.github/workflows/firestore-rules-test.yml'
+  pull_request:
+    paths:
+      - 'firebase/firestore-rules-test/**'
+      - 'firebase/*.rules'
+      - 'firebase/firebase.json'
+      - '.github/workflows/firestore-rules-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: firebase/firestore-rules-test
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '22'
+        cache: 'npm'
+        cache-dependency-path: firebase/firestore-rules-test/package-lock.json
+    # 必要な JDK は Firebase CLI の major で変わる (15 系は 21 以上、16 系は 25 以上) ため、CLI の major と組で決める
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: '21'
+    - run: npm install -g firebase-tools@15
+    - run: npm ci
+    - run: npm test
