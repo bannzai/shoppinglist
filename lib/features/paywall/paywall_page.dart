@@ -499,12 +499,10 @@ class _PaywallPackageTile extends ConsumerWidget {
               final paywallRoute = ModalRoute.of(context);
               try {
                 final completed = await purchase.call(context.l10n, package);
-                if (completed) {
-                  analytics.logEvent(
-                    name: 'paywall_purchase_success',
-                    parameters: {'packageType': package.packageType.name},
-                  );
-                }
+                analytics.logEvent(
+                  name: 'paywall_purchase_success',
+                  parameters: {'packageType': package.packageType.name},
+                );
                 if (!context.mounted) {
                   return;
                 }
@@ -517,6 +515,10 @@ class _PaywallPackageTile extends ConsumerWidget {
                   popRouteSafely(navigator: navigator, route: paywallRoute);
                 }
               } catch (e, st) {
+                analytics.logEvent(
+                  name: 'paywall_purchase_success',
+                  parameters: {'packageType': package.packageType.name},
+                );
                 if (!context.mounted) {
                   return;
                 }
