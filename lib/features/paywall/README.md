@@ -16,6 +16,9 @@
   - 成功: "購入ありがとうございました" SnackBar → 画面を pop
   - 失敗: 例外の `toString()` を SnackBar で表示（加工なし）
 
+## 利用状況の記録
+`paywall_shown`（画面を開いた）→ `tap_paywall_subscribe`（購入ボタンを押した）→ `paywall_purchase_success`（購入が完了した）の人数を Firebase Analytics で比べ、どの段階で離れているかを見る。イベント名は Focus が集計で使う名前に合わせている。
+
 ## Test Store 挙動（Debug ビルド時）
 `--dart-define=REVENUECAT_TEST_STORE_API_KEY=test_xxx` を設定した debug ビルドでは、
 購入ボタンタップ時に RC Test Store の mock purchase modal が表示される（実課金なし）。
