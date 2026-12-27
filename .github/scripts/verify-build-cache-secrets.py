@@ -34,6 +34,10 @@ GZIP_FLAG_HEADER_CRC = 0x02
 GZIP_FLAG_EXTRA = 0x04
 GZIP_FLAG_NAME = 0x08
 GZIP_FLAG_COMMENT = 0x10
+# FLG が追加の欄を示す時に、その欄の先頭にある長さの値のバイト数 (RFC 1952 の XLEN)
+GZIP_EXTRA_LENGTH_BYTES = 2
+# FLG がヘッダーの CRC を示す時に、ヘッダーの末尾にある CRC のバイト数 (RFC 1952 の CRC16)
+GZIP_HEADER_CRC_BYTES = 2
 # gzip のメンバーの末尾にある CRC32 と元のサイズの合計のバイト数 (RFC 1952 の CRC32・ISIZE)
 GZIP_TRAILER_BYTES = 8
 # Google の API キーの形。gitleaks の gcp-api-key の規則 (https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml) と同じ
@@ -62,7 +66,7 @@ def gzip_compressed_data_offset(gzip_bytes):
     flags = gzip_bytes[GZIP_FLAGS_OFFSET]
     offset = GZIP_FIXED_HEADER_BYTES
     if flags & GZIP_FLAG_EXTRA:
-        offset += 2 + int.from_bytes(gzip_bytes[offset:offset + 2], "little")
+        offset += GZIP_EXTRA_LENGTH_BYTES + int.from_bytes(gzip_bytes[offset:offset + GZIP_EXTRA_LENGTH_BYTES], "little")
     for zero_terminated_field in (GZIP_FLAG_NAME, GZIP_FLAG_COMMENT):
         if flags & zero_terminated_field:
             terminator = gzip_bytes.find(b"\x00", offset)
@@ -70,7 +74,7 @@ def gzip_compressed_data_offset(gzip_bytes):
                 return None
             offset = terminator + 1
     if flags & GZIP_FLAG_HEADER_CRC:
-        offset += 2
+        offset += GZIP_HEADER_CRC_BYTES
     return offset if offset <= len(gzip_bytes) else None
 
 
