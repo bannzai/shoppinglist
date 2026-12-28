@@ -706,33 +706,42 @@ describe('軸を作った直後の、その軸のカテゴリの購読', () => {
     expect(events).toEqual(['permission-denied']);
   });
 
-  test('計測: アプリと同じ順 (端末側の書き込みで軸が見えた時点で購読) で拒否される回数', async () => {
-    const counts = {};
-    for (let i = 0; i < 50; i += 1) {
-      const axisPath = `groups/g1/userCategoryAxes/axis_race_${i}`;
+  // 端末側の書き込みで軸が見えた時点で購読を始めるアプリの順序。拒否されたら、軸の書き込みが
+  // サーバーに届くのを待って 1 回だけ購読し直す (groupCategories と同じ)。
+  test('端末側の書き込みで軸が見えた時点で購読しても、軸が届いた後に購読し直せば通る', async () => {
+    for (let i = 0; i < 10; i += 1) {
+      const axisPath = `groups/g1/userCategoryAxes/axis_${i}`;
       const d = db('alice');
-      const axes = query(
-        collection(d, 'groups/g1/userCategoryAxes'),
-        where('userID', '==', 'alice'),
-        orderBy('order')
-      );
-      const result = new Promise((resolve) => {
-        const unsubscribe = onSnapshot(axes, { includeMetadataChanges: true }, (snapshot) => {
-          const axis = snapshot.docs.find((axisDoc) => axisDoc.ref.path === axisPath);
-          if (axis === undefined) {
-            return;
+      const axisVisible = new Promise((resolve) => {
+        const unsubscribe = onSnapshot(doc(d, axisPath), (snapshot) => {
+          if (snapshot.exists()) {
+            unsubscribe();
+            resolve(snapshot.metadata.hasPendingWrites);
           }
-          unsubscribe();
-          firstResult(categoriesQuery(d, axisPath)).then((outcome) =>
-            resolve(`pending=${axis.metadata.hasPendingWrites} ${outcome}`)
-          );
         });
       });
-      await getDocs(axes);
-      await setDoc(doc(d, axisPath), { userID: 'alice', name: 'デフォルト', order: 0 });
-      const outcome = await result;
-      counts[outcome] = (counts[outcome] ?? 0) + 1;
+      const written = setDoc(doc(d, axisPath), { userID: 'alice', name: 'デフォルト', order: 0 });
+      expect(await axisVisible).toBe(true);
+
+      let result = await firstResult(categoriesQuery(d, axisPath));
+      if (result === 'permission-denied') {
+        await new Promise((resolve, reject) => {
+          const unsubscribe = onSnapshot(
+            doc(d, axisPath),
+            { includeMetadataChanges: true },
+            (snapshot) => {
+              if (!snapshot.metadata.hasPendingWrites) {
+                unsubscribe();
+                resolve();
+              }
+            },
+            reject
+          );
+        });
+        result = await firstResult(categoriesQuery(d, axisPath));
+      }
+      expect(result).toBe('snapshot');
+      await written;
     }
-    console.log(`MEASURE ${JSON.stringify(counts)}`);
-  }, 60000);
+  });
 });
