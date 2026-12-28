@@ -17,6 +17,7 @@ const {
   setDoc,
   Timestamp,
   updateDoc,
+  waitForPendingWrites,
   where,
   arrayRemove,
   arrayUnion,
@@ -706,8 +707,13 @@ describe('軸を作った直後の、その軸のカテゴリの購読', () => {
     expect(events).toEqual(['permission-denied']);
   });
 
-  // 端末側の書き込みで軸が見えた時点で購読を始めるアプリの順序。拒否されたら、軸の書き込みが
-  // サーバーに届くのを待って 1 回だけ購読し直す (groupCategories と同じ)。
+  test('サーバーに無い軸の文書の購読も拒否される (軸の購読では軸が届くのを待てない)', async () => {
+    const axis = doc(db('alice'), 'groups/g1/userCategoryAxes/axis_missing');
+    expect(await firstResult(axis)).toBe('permission-denied');
+  });
+
+  // 端末側の書き込みで軸が見えた時点で購読を始めるアプリの順序。拒否されたら、端末の書き込みが
+  // サーバーに受理されるのを待って 1 回だけ購読し直す (groupCategories と同じ)。
   test('端末側の書き込みで軸が見えた時点で購読しても、軸が届いた後に購読し直せば通る', async () => {
     for (let i = 0; i < 10; i += 1) {
       const axisPath = `groups/g1/userCategoryAxes/axis_${i}`;
@@ -725,19 +731,7 @@ describe('軸を作った直後の、その軸のカテゴリの購読', () => {
 
       let result = await firstResult(categoriesQuery(d, axisPath));
       if (result === 'permission-denied') {
-        await new Promise((resolve, reject) => {
-          const unsubscribe = onSnapshot(
-            doc(d, axisPath),
-            { includeMetadataChanges: true },
-            (snapshot) => {
-              if (!snapshot.metadata.hasPendingWrites) {
-                unsubscribe();
-                resolve();
-              }
-            },
-            reject
-          );
-        });
+        await waitForPendingWrites(d);
         result = await firstResult(categoriesQuery(d, axisPath));
       }
       expect(result).toBe('snapshot');

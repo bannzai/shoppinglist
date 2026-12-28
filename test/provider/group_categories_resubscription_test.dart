@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:riverpod_annotation/experimental/scope.dart';
 import 'package:shoppinglist/entity/group_category.dart';
-import 'package:shoppinglist/entity/group_category_axis.dart';
 import 'package:shoppinglist/features/resolver/database.dart';
 import 'package:shoppinglist/provider/current_user_id.dart';
 import 'package:shoppinglist/provider/group_category.dart';
@@ -32,25 +31,34 @@ const _category = GroupCategory(
   iconName: null,
 );
 
-/// カテゴリの一覧と軸の文書の購読を、テストから流す値に差し替えた [GroupDatabase] のフェイク。
+/// カテゴリの一覧の購読を、テストから流す値に差し替えた [GroupDatabase] のフェイク。
 class _FakeGroupDatabase extends Fake implements GroupDatabase {
   /// カテゴリの一覧の購読ごとの流し口。購読された順に並ぶ。
   final List<StreamController<QuerySnapshot<GroupCategory>>>
   categoriesControllers = [];
 
-  /// 軸の文書の購読ごとの流し口。購読された順に並ぶ。
-  final List<StreamController<DocumentSnapshot<GroupCategoryAxis>>>
-  axisControllers = [];
+  /// 書き込みの受理を待つ呼び出しの記録と完了。
+  final _FakeFirestore firestore = _FakeFirestore();
 
   @override
   CollectionReference<GroupCategory> categoriesReference({
     required String categoryAxisID,
-  }) => _FakeCategoriesReference(controllers: categoriesControllers);
+  }) => _FakeCategoriesReference(
+    controllers: categoriesControllers,
+    firestore: firestore,
+  );
+}
+
+/// 端末の書き込みの受理を、テストから完了させる [FirebaseFirestore] のフェイク。
+class _FakeFirestore extends Fake implements FirebaseFirestore {
+  /// [waitForPendingWrites] の呼び出しごとの完了。呼ばれた順に並ぶ。
+  final List<Completer<void>> pendingWrites = [];
 
   @override
-  DocumentReference<GroupCategoryAxis> categoryAxisReference({
-    required String categoryAxisID,
-  }) => _FakeAxisReference(controllers: axisControllers);
+  Future<void> waitForPendingWrites() {
+    pendingWrites.add(Completer());
+    return pendingWrites.last.future;
+  }
 }
 
 // ignore: subtype_of_sealed_class
@@ -60,7 +68,13 @@ class _FakeCategoriesReference extends Fake
   /// [_FakeGroupDatabase.categoriesControllers] と共有する。
   final List<StreamController<QuerySnapshot<GroupCategory>>> controllers;
 
-  _FakeCategoriesReference({required this.controllers});
+  @override
+  final FirebaseFirestore firestore;
+
+  _FakeCategoriesReference({
+    required this.controllers,
+    required this.firestore,
+  });
 
   @override
   Query<GroupCategory> where(
@@ -91,27 +105,6 @@ class _FakeCategoriesReference extends Fake
   }
 }
 
-// ignore: subtype_of_sealed_class
-/// 購読のたびに流し口を 1 つ足す、軸の [DocumentReference] のフェイク。
-class _FakeAxisReference extends Fake
-    implements DocumentReference<GroupCategoryAxis> {
-  /// [_FakeGroupDatabase.axisControllers] と共有する。
-  final List<StreamController<DocumentSnapshot<GroupCategoryAxis>>> controllers;
-
-  _FakeAxisReference({required this.controllers});
-
-  @override
-  Stream<DocumentSnapshot<GroupCategoryAxis>> snapshots({
-    bool includeMetadataChanges = false,
-    ListenSource source = ListenSource.defaultSource,
-  }) {
-    // 書き込みがサーバーに届いたことだけが変わった通知は、これが true でないと流れない
-    expect(includeMetadataChanges, isTrue);
-    controllers.add(StreamController());
-    return controllers.last.stream;
-  }
-}
-
 class _FakeCategoriesSnapshot extends Fake
     implements QuerySnapshot<GroupCategory> {
   @override
@@ -125,18 +118,6 @@ class _FakeCategoryDocument extends Fake
     implements QueryDocumentSnapshot<GroupCategory> {
   @override
   GroupCategory data() => _category;
-}
-
-// ignore: subtype_of_sealed_class
-class _FakeAxisSnapshot extends Fake
-    implements DocumentSnapshot<GroupCategoryAxis>, SnapshotMetadata {
-  @override
-  final bool hasPendingWrites;
-
-  _FakeAxisSnapshot({required this.hasPendingWrites});
-
-  @override
-  SnapshotMetadata get metadata => this;
 }
 
 @Dependencies([groupCategories])
@@ -164,24 +145,17 @@ void main() {
     await pumpEventQueue();
   });
 
-  test('拒否されたら軸がサーバーに届くまでエラーを出さずに待ち、購読し直してカテゴリを流す', () async {
+  test('拒否されたら書き込みの受理までエラーを出さずに待ち、購読し直してカテゴリを流す', () async {
     database.categoriesControllers.single.addError(_permissionDenied);
-    await pumpEventQueue();
-    database.axisControllers.single.add(
-      _FakeAxisSnapshot(hasPendingWrites: true),
-    );
     await pumpEventQueue();
 
     expect(categories.read().hasError, isFalse);
     expect(database.categoriesControllers, hasLength(1));
 
-    database.axisControllers.single.add(
-      _FakeAxisSnapshot(hasPendingWrites: false),
-    );
+    database.firestore.pendingWrites.single.complete();
     await pumpEventQueue();
     expect(database.categoriesControllers, hasLength(2));
     expect(database.categoriesControllers.first.hasListener, isFalse);
-    expect(database.axisControllers.single.hasListener, isFalse);
 
     database.categoriesControllers.last.add(_FakeCategoriesSnapshot());
     await pumpEventQueue();
@@ -191,22 +165,22 @@ void main() {
   test('購読し直しても拒否されたら、繰り返さずエラーを流す', () async {
     database.categoriesControllers.single.addError(_permissionDenied);
     await pumpEventQueue();
-    database.axisControllers.single.add(
-      _FakeAxisSnapshot(hasPendingWrites: false),
-    );
+    database.firestore.pendingWrites.single.complete();
     await pumpEventQueue();
     database.categoriesControllers.last.addError(_permissionDenied);
     await pumpEventQueue();
 
     expect(categories.read().error, _permissionDenied);
     expect(database.categoriesControllers, hasLength(2));
-    expect(database.axisControllers, hasLength(1));
+    expect(database.firestore.pendingWrites, hasLength(1));
   });
 
-  test('軸も読めない時はエラーを流す', () async {
+  test('書き込みの受理の待機が失敗したら、元の拒否を流す', () async {
     database.categoriesControllers.single.addError(_permissionDenied);
     await pumpEventQueue();
-    database.axisControllers.single.addError(_permissionDenied);
+    database.firestore.pendingWrites.single.completeError(
+      FirebaseException(plugin: 'cloud_firestore', code: 'cancelled'),
+    );
     await pumpEventQueue();
 
     expect(categories.read().error, _permissionDenied);
@@ -222,18 +196,18 @@ void main() {
     await pumpEventQueue();
 
     expect(categories.read().error, unavailable);
-    expect(database.axisControllers, isEmpty);
+    expect(database.firestore.pendingWrites, isEmpty);
   });
 
-  test('軸を待っている間に破棄されたら、軸の購読を止めて購読し直さない', () async {
+  test('待っている間に破棄されたら、購読を止めて購読し直さない', () async {
     database.categoriesControllers.single.addError(_permissionDenied);
     await pumpEventQueue();
-    expect(database.axisControllers.single.hasListener, isTrue);
-
     categories.close();
     await pumpEventQueue();
+    expect(database.categoriesControllers.single.hasListener, isFalse);
 
-    expect(database.axisControllers.single.hasListener, isFalse);
+    database.firestore.pendingWrites.single.complete();
+    await pumpEventQueue();
     expect(database.categoriesControllers, hasLength(1));
   });
 }
