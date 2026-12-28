@@ -11,6 +11,7 @@ const {
   doc,
   getDoc,
   getDocs,
+  onSnapshot,
   orderBy,
   query,
   setDoc,
@@ -661,4 +662,77 @@ describe('userCategoryAxes/{id}/categories（グループ内read共有・write�
     const d = db('charlie');
     await assertFails(getDoc(doc(d, categoryPath)));
   });
+});
+
+// 11-2. 軸の作成とカテゴリの購読の順序 (Issue #744)
+describe('軸を作った直後の、その軸のカテゴリの購読', () => {
+  // lib/provider/group_category.dart の groupCategories と同じ形のクエリ
+  const categoriesQuery = (firestore, axisPath) =>
+    query(
+      collection(firestore, `${axisPath}/categories`),
+      where('userID', '==', 'alice'),
+      orderBy('order')
+    );
+
+  // 購読の最初の結果。通れば 'snapshot'、拒否されればエラーコードで解決する
+  const firstResult = (target) =>
+    new Promise((resolve) => {
+      const unsubscribe = onSnapshot(
+        target,
+        () => {
+          unsubscribe();
+          resolve('snapshot');
+        },
+        (error) => resolve(error.code)
+      );
+    });
+
+  test('軸がサーバーに無い間の購読は拒否され、軸ができても回復せず、購読し直すと通る', async () => {
+    const axisPath = 'groups/g1/userCategoryAxes/axis_new';
+    const d = db('alice');
+    const events = [];
+    await new Promise((resolve) => {
+      onSnapshot(
+        categoriesQuery(d, axisPath),
+        () => events.push('snapshot'),
+        (error) => {
+          events.push(error.code);
+          resolve();
+        }
+      );
+    });
+    await setDoc(doc(d, axisPath), { userID: 'alice', name: 'デフォルト', order: 0 });
+    expect(await firstResult(categoriesQuery(d, axisPath))).toBe('snapshot');
+    expect(events).toEqual(['permission-denied']);
+  });
+
+  test('計測: アプリと同じ順 (端末側の書き込みで軸が見えた時点で購読) で拒否される回数', async () => {
+    const counts = {};
+    for (let i = 0; i < 50; i += 1) {
+      const axisPath = `groups/g1/userCategoryAxes/axis_race_${i}`;
+      const d = db('alice');
+      const axes = query(
+        collection(d, 'groups/g1/userCategoryAxes'),
+        where('userID', '==', 'alice'),
+        orderBy('order')
+      );
+      const result = new Promise((resolve) => {
+        const unsubscribe = onSnapshot(axes, { includeMetadataChanges: true }, (snapshot) => {
+          const axis = snapshot.docs.find((axisDoc) => axisDoc.ref.path === axisPath);
+          if (axis === undefined) {
+            return;
+          }
+          unsubscribe();
+          firstResult(categoriesQuery(d, axisPath)).then((outcome) =>
+            resolve(`pending=${axis.metadata.hasPendingWrites} ${outcome}`)
+          );
+        });
+      });
+      await getDocs(axes);
+      await setDoc(doc(d, axisPath), { userID: 'alice', name: 'デフォルト', order: 0 });
+      const outcome = await result;
+      counts[outcome] = (counts[outcome] ?? 0) + 1;
+    }
+    console.log(`MEASURE ${JSON.stringify(counts)}`);
+  }, 60000);
 });
