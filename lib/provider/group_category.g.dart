@@ -426,7 +426,7 @@ final class GroupCategoriesProvider
   }
 }
 
-String _$groupCategoriesHash() => r'7eba7948c221f65f731060d009b5754bf0e0a649';
+String _$groupCategoriesHash() => r'8a1d91f3fcb31fb9fb15863ed3e9bae959e41bbf';
 
 final class GroupCategoriesFamily extends $Family
     with
