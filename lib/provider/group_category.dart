@@ -228,36 +228,36 @@ Stream<List<GroupCategory>> _watchGroupCategories({
   /// カテゴリを購読して [controller] に流す。[subscription] を新しい購読に置き換える。
   /// [isResubscription] は拒否された後の購読し直しか。true なら拒否もそのまま流す。
   void listenCategories({required bool isResubscription}) {
-    final categories = query.snapshots().map(
-      (snapshot) => snapshot.docs.map((doc) => doc.data()).toList(),
-    );
-    subscription = categories.listen(
-      controller.add,
-      onError: (Object error, StackTrace stackTrace) async {
-        if (isResubscription ||
-            error is! FirebaseException ||
-            error.code != 'permission-denied') {
-          controller.addError(error, stackTrace);
-          return;
-        }
-        try {
-          await query.firestore.waitForPendingWrites();
-        } on FirebaseException catch (_) {
-          // 待っている間にユーザーが替わると待機が失敗する。元の拒否を流す。
-          if (controller.hasListener) {
-            controller.addError(error, stackTrace);
-          }
-          return;
-        }
-        if (!controller.hasListener) {
-          return;
-        }
-        await subscription?.cancel();
-        if (controller.hasListener) {
-          listenCategories(isResubscription: true);
-        }
-      },
-    );
+    subscription = query
+        .snapshots()
+        .map((snapshot) => snapshot.docs.map((doc) => doc.data()).toList())
+        .listen(
+          controller.add,
+          onError: (Object error, StackTrace stackTrace) async {
+            if (isResubscription ||
+                error is! FirebaseException ||
+                error.code != 'permission-denied') {
+              controller.addError(error, stackTrace);
+              return;
+            }
+            try {
+              await query.firestore.waitForPendingWrites();
+            } on FirebaseException catch (_) {
+              // 待っている間にユーザーが替わると待機が失敗する。元の拒否を流す。
+              if (controller.hasListener) {
+                controller.addError(error, stackTrace);
+              }
+              return;
+            }
+            if (!controller.hasListener) {
+              return;
+            }
+            await subscription?.cancel();
+            if (controller.hasListener) {
+              listenCategories(isResubscription: true);
+            }
+          },
+        );
   }
 
   controller = StreamController<List<GroupCategory>>(

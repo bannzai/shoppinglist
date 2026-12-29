@@ -263,4 +263,22 @@ void main() {
     await pumpEventQueue();
     expect(database.categoriesControllers, hasLength(1));
   });
+
+  test('拒否された購読の解除を待っている間に破棄されたら、購読し直さない', () async {
+    final cancellation = Completer<void>();
+    database.categoriesControllers.single
+      ..onCancel = (() => cancellation.future)
+      ..addError(_permissionDenied);
+    await pumpEventQueue();
+    database.firestore.pendingWrites.single.complete();
+    await pumpEventQueue();
+    // 解除が始まり、その完了を待っている
+    expect(database.categoriesControllers.single.hasListener, isFalse);
+
+    categories.close();
+    await pumpEventQueue();
+    cancellation.complete();
+    await pumpEventQueue();
+    expect(database.categoriesControllers, hasLength(1));
+  });
 }
