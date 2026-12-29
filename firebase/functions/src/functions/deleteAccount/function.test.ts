@@ -35,10 +35,10 @@ function mockCollectionReference(path: string): any {
         return {
           docs: [...mockDocuments.entries()]
             .filter(
-              ([documentPath, data]) =>
+              ([documentPath, documentData]) =>
                 documentPath.startsWith(`${path}/`) &&
                 documentPath.split("/").length === path.split("/").length + 1 &&
-                data[field]?.includes(value),
+                documentData[field]?.includes(value),
             )
             .map(([documentPath]) => ({
               id: documentPath.split("/").pop(),
