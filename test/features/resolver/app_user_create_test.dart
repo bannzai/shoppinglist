@@ -88,19 +88,37 @@ class _FakeWriteBatch extends Fake implements WriteBatch {
 
 /// サインアウトの回数を数える Auth。
 class _FakeFirebaseAuth extends Fake implements FirebaseAuth {
+  _FakeFirebaseAuth({required this.currentUser});
+
+  /// 今サインインしているユーザー。
+  @override
+  User? currentUser;
+
   /// signOut() が呼ばれた回数。
   int signOutCount = 0;
 
   @override
-  Future<void> signOut() async => signOutCount++;
+  Future<void> signOut() async {
+    signOutCount++;
+    currentUser = null;
+  }
 }
 
 /// 端末に残るサインインの情報を持つユーザー。[reloadError] があれば reload() が失敗する。
 class _FakeUser extends Fake implements User {
-  _FakeUser({this.reloadError});
+  _FakeUser({this.uid = 'user-1', this.reloadError, this.onReload});
+
+  @override
+  final String uid;
 
   /// Auth への問い合わせが返すエラー。null なら認証のユーザーがまだある。
   FirebaseAuthException? reloadError;
+
+  /// reload() の応答を待つ間に起きること。
+  final void Function()? onReload;
+
+  /// reload() が呼ばれた回数。
+  int reloadCount = 0;
 
   @override
   String? get displayName => '表示名';
@@ -113,22 +131,70 @@ class _FakeUser extends Fake implements User {
 
   @override
   Future<void> reload() async {
+    reloadCount++;
+    onReload?.call();
     if (reloadError case final error?) {
       throw error;
     }
   }
 }
 
+/// アプリを背面にしてから前面に戻す。
+Future<void> _returnToForeground({required WidgetTester tester}) async {
+  for (final state in [
+    AppLifecycleState.inactive,
+    AppLifecycleState.hidden,
+    AppLifecycleState.paused,
+    AppLifecycleState.hidden,
+    AppLifecycleState.inactive,
+    AppLifecycleState.resumed,
+  ]) {
+    tester.binding.handleAppLifecycleStateChanged(state);
+    await tester.pump();
+  }
+}
+
+/// 前面にあるアプリに [AppUserCreateResolver] を表示する。中身は本人の文書がある時だけ [Placeholder] になる。
+Future<void> _pumpResolver({
+  required WidgetTester tester,
+  required Map<String, Object?> documents,
+  required Stream<AppUser?> appUsers,
+  required _FakeFirebaseAuth firebaseAuth,
+  required User firebaseUser,
+}) async {
+  final userDatabase = _FakeUserDatabase(documents: documents);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        userDatabaseProvider.overrideWithValue(userDatabase),
+        optionalAppUserProvider.overrideWith((ref) => appUsers),
+        appUserCreateProvider.overrideWithValue(
+          AppUserCreate(userDatabase: userDatabase, firebaseAuth: firebaseAuth),
+        ),
+      ],
+      child: localizedTestApp(
+        theme: buildAppTheme(accent: AccentPreset.shu),
+        home: AppUserCreateResolver(
+          firebaseUser: firebaseUser,
+          builder: (_) => const Placeholder(),
+        ),
+      ),
+    ),
+  );
+}
+
 void main() {
   group('AppUserCreate', () {
     test('初めてサインインした人の users と privates の文書を作る', () async {
       final documents = <String, Object?>{};
-      final firebaseAuth = _FakeFirebaseAuth();
+      final firebaseUser = _FakeUser();
+      final firebaseAuth = _FakeFirebaseAuth(currentUser: firebaseUser);
 
       await AppUserCreate(
         userDatabase: _FakeUserDatabase(documents: documents),
         firebaseAuth: firebaseAuth,
-      ).call(firebaseUser: _FakeUser());
+      ).call(firebaseUser: firebaseUser);
 
       final appUser = documents['users'] as AppUser;
       expect(appUser.id, 'user-1');
@@ -143,35 +209,52 @@ void main() {
     for (final code in ['user-not-found', 'user-token-expired']) {
       test('認証のユーザーが既に無い時 ($code) は文書を作らずサインアウトする', () async {
         final documents = <String, Object?>{};
-        final firebaseAuth = _FakeFirebaseAuth();
+        final firebaseUser = _FakeUser(
+          reloadError: FirebaseAuthException(code: code),
+        );
+        final firebaseAuth = _FakeFirebaseAuth(currentUser: firebaseUser);
 
         await AppUserCreate(
           userDatabase: _FakeUserDatabase(documents: documents),
           firebaseAuth: firebaseAuth,
-        ).call(
-          firebaseUser: _FakeUser(
-            reloadError: FirebaseAuthException(code: code),
-          ),
-        );
+        ).call(firebaseUser: firebaseUser);
 
         expect(documents, isEmpty);
         expect(firebaseAuth.signOutCount, 1);
       });
     }
 
+    test('問い合わせている間に別のユーザーでサインインしたら、そのユーザーをサインアウトしない', () async {
+      final documents = <String, Object?>{};
+      final firebaseAuth = _FakeFirebaseAuth(currentUser: null);
+      final firebaseUser = _FakeUser(
+        reloadError: FirebaseAuthException(code: 'user-not-found'),
+        onReload: () => firebaseAuth.currentUser = _FakeUser(uid: 'user-2'),
+      );
+      firebaseAuth.currentUser = firebaseUser;
+
+      await AppUserCreate(
+        userDatabase: _FakeUserDatabase(documents: documents),
+        firebaseAuth: firebaseAuth,
+      ).call(firebaseUser: firebaseUser);
+
+      expect(firebaseAuth.currentUser?.uid, 'user-2');
+      expect(firebaseAuth.signOutCount, 0);
+      expect(documents, isEmpty);
+    });
+
     test('Auth に問い合わせられない時は文書を作らず、サインアウトもせずにエラーを投げる', () async {
       final documents = <String, Object?>{};
-      final firebaseAuth = _FakeFirebaseAuth();
+      final firebaseUser = _FakeUser(
+        reloadError: FirebaseAuthException(code: 'network-request-failed'),
+      );
+      final firebaseAuth = _FakeFirebaseAuth(currentUser: firebaseUser);
 
       await expectLater(
         AppUserCreate(
           userDatabase: _FakeUserDatabase(documents: documents),
           firebaseAuth: firebaseAuth,
-        ).call(
-          firebaseUser: _FakeUser(
-            reloadError: FirebaseAuthException(code: 'network-request-failed'),
-          ),
-        ),
+        ).call(firebaseUser: firebaseUser),
         throwsA(isA<FirebaseAuthException>()),
       );
 
@@ -181,19 +264,15 @@ void main() {
 
     test('文書が既にある時は Auth に問い合わせず、文書を変えない', () async {
       final documents = <String, Object?>{'users': 'existing'};
-      final firebaseAuth = _FakeFirebaseAuth();
+      final firebaseUser = _FakeUser();
 
       await AppUserCreate(
         userDatabase: _FakeUserDatabase(documents: documents),
-        firebaseAuth: firebaseAuth,
-      ).call(
-        firebaseUser: _FakeUser(
-          reloadError: FirebaseAuthException(code: 'user-not-found'),
-        ),
-      );
+        firebaseAuth: _FakeFirebaseAuth(currentUser: firebaseUser),
+      ).call(firebaseUser: firebaseUser);
 
       expect(documents, {'users': 'existing'});
-      expect(firebaseAuth.signOutCount, 0);
+      expect(firebaseUser.reloadCount, 0);
     });
   });
 
@@ -202,33 +281,16 @@ void main() {
       tester,
     ) async {
       final documents = <String, Object?>{'users': 'existing'};
-      final firebaseAuth = _FakeFirebaseAuth();
       final firebaseUser = _FakeUser();
+      final firebaseAuth = _FakeFirebaseAuth(currentUser: firebaseUser);
       final appUsers = StreamController<AppUser?>();
       addTearDown(appUsers.close);
-      final userDatabase = _FakeUserDatabase(documents: documents);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            userDatabaseProvider.overrideWithValue(userDatabase),
-            optionalAppUserProvider.overrideWith((ref) => appUsers.stream),
-            appUserCreateProvider.overrideWithValue(
-              AppUserCreate(
-                userDatabase: userDatabase,
-                firebaseAuth: firebaseAuth,
-              ),
-            ),
-          ],
-          child: localizedTestApp(
-            theme: buildAppTheme(accent: AccentPreset.shu),
-            home: AppUserCreateResolver(
-              firebaseUser: firebaseUser,
-              builder: (_) => const Placeholder(),
-            ),
-          ),
-        ),
+      await _pumpResolver(
+        tester: tester,
+        documents: documents,
+        appUsers: appUsers.stream,
+        firebaseAuth: firebaseAuth,
+        firebaseUser: firebaseUser,
       );
       appUsers.add(const AppUser(id: 'user-1'));
       await tester.pump();
@@ -246,20 +308,41 @@ void main() {
 
       // 削除が終わった後に、アプリを背面から前面に戻す。
       firebaseUser.reloadError = FirebaseAuthException(code: 'user-not-found');
-      for (final state in [
-        AppLifecycleState.inactive,
-        AppLifecycleState.hidden,
-        AppLifecycleState.paused,
-        AppLifecycleState.hidden,
-        AppLifecycleState.inactive,
-        AppLifecycleState.resumed,
-      ]) {
-        tester.binding.handleAppLifecycleStateChanged(state);
-        await tester.pump();
-      }
+      await _returnToForeground(tester: tester);
 
       expect(firebaseAuth.signOutCount, 1);
       expect(documents, isEmpty);
     });
+
+    for (final (description, appUser) in [
+      ('本人の文書がある間', const AppUser(id: 'user-1')),
+      ('本人の文書を読み込んでいる間', null),
+    ]) {
+      testWidgets('$descriptionは、アプリを前面に戻しても Auth に問い合わせない', (tester) async {
+        final firebaseUser = _FakeUser();
+        final appUsers = StreamController<AppUser?>();
+        addTearDown(appUsers.close);
+        await _pumpResolver(
+          tester: tester,
+          documents: {'users': 'existing'},
+          appUsers: appUsers.stream,
+          firebaseAuth: _FakeFirebaseAuth(currentUser: firebaseUser),
+          firebaseUser: firebaseUser,
+        );
+        if (appUser != null) {
+          appUsers.add(appUser);
+        }
+        await tester.pump();
+        await tester.pump();
+        expect(
+          find.byType(Placeholder),
+          appUser == null ? findsNothing : findsOneWidget,
+        );
+
+        await _returnToForeground(tester: tester);
+
+        expect(firebaseUser.reloadCount, 0);
+      });
+    }
   });
 }

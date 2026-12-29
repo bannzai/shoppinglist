@@ -61,6 +61,7 @@ class AppUserCreate {
 
   /// Auth へ問い合わせ、認証のユーザーが既に無ければサインアウトして true を返す。
   ///
+  /// 問い合わせている間に別のユーザーでサインインしていた時は、そのユーザーをサインアウトせずに true を返す。
   /// 問い合わせに失敗した時 (通信エラー等) は、サインアウトせずにエラーを投げる。
   Future<bool> signOutIfAuthUserIsMissing({required User firebaseUser}) async {
     try {
@@ -68,9 +69,12 @@ class AppUserCreate {
     } on FirebaseAuthException catch (e) {
       // アカウントを削除した後に Auth が返すコード。
       // user-not-found: https://firebase.google.com/docs/auth/ios/errors
+      // user-not-found (Android の ERROR_USER_NOT_FOUND): https://firebase.google.com/docs/reference/android/com/google/firebase/auth/FirebaseAuthInvalidUserException
       // user-token-expired: https://firebase.google.com/docs/reference/node/firebase.auth.Error
       if (e.code == 'user-not-found' || e.code == 'user-token-expired') {
-        await firebaseAuth.signOut();
+        if (firebaseAuth.currentUser?.uid == firebaseUser.uid) {
+          await firebaseAuth.signOut();
+        }
         return true;
       }
       rethrow;
