@@ -146,9 +146,7 @@ describe("syncPremiumEntitlement", () => {
       json: async () => ({ subscriber: { entitlements: {} } }),
     });
 
-    const result = await capturedFlowFn({});
-
-    expect(result.result).toBe("NG");
+    expect((await capturedFlowFn({})).result).toBe("NG");
     expect(mockSet).not.toHaveBeenCalled();
   });
 

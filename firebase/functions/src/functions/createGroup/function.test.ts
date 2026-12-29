@@ -293,9 +293,7 @@ describe("createGroup", () => {
       .fn()
       .mockImplementation(async (fn: any) => fn(mockTransaction));
 
-    const result = await capturedFlowFn(defaultInput);
-
-    expect(result.result).toBe("NG");
+    expect((await capturedFlowFn(defaultInput)).result).toBe("NG");
     expect(mockTransaction.set).not.toHaveBeenCalled();
   });
 

@@ -9,11 +9,13 @@ import { userDocumentExists } from "./userDocument";
 /** 本人の users の文書の有無を返すトランザクションで userDocumentExists を呼ぶ。 */
 async function callWithUserDocument({ exists }: { exists: boolean }) {
   const get = jest.fn(async () => ({ exists }));
-  const result = await userDocumentExists({
-    transaction: { get } as unknown as FirebaseFirestore.Transaction,
-    userID: "user-1",
-  });
-  return { result, get };
+  return {
+    result: await userDocumentExists({
+      transaction: { get } as unknown as FirebaseFirestore.Transaction,
+      userID: "user-1",
+    }),
+    get,
+  };
 }
 
 describe("userDocumentExists", () => {

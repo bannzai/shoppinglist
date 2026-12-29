@@ -335,12 +335,10 @@ describe("generateShoppingListItemsFromImage", () => {
     );
     setupFirestoreMocks({ id: "aiUsageRef" });
 
-    const result = await capturedFlowFn({
+    expect((await capturedFlowFn({
       mimeType: "image/jpeg",
       base64Image: "dGVzdA==",
-    });
-
-    expect(result.result).toBe("NG");
+    })).result).toBe("NG");
     expect(txSet).not.toHaveBeenCalled();
     expect(txUpdate).not.toHaveBeenCalled();
     expect(mockSendMessage).not.toHaveBeenCalled();

@@ -237,12 +237,10 @@ describe("categorizeShoppingListItems", () => {
       false
     );
 
-    const result = await capturedFlowFn({
+    expect((await capturedFlowFn({
       itemNames: ["牛乳"],
       existingCategoryNames: [],
-    });
-
-    expect(result.result).toBe("NG");
+    })).result).toBe("NG");
     expect(txSet).not.toHaveBeenCalled();
     expect(txUpdate).not.toHaveBeenCalled();
     expect(mockGenerate).not.toHaveBeenCalled();

@@ -231,9 +231,7 @@ describe("acceptGroupInvitation", () => {
     };
     mockRunTransaction.mockImplementation(async (fn: any) => fn(mockTransaction));
 
-    const result = await capturedFlowFn({ invitationCode: "ABCD3456" });
-
-    expect(result.result).toBe("NG");
+    expect((await capturedFlowFn({ invitationCode: "ABCD3456" })).result).toBe("NG");
     expect(mockTransaction.update).not.toHaveBeenCalled();
     expect(mockTransaction.set).not.toHaveBeenCalled();
   });

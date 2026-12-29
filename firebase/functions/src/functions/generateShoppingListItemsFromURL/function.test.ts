@@ -257,11 +257,9 @@ describe("generateShoppingListItemsFromURL", () => {
       false
     );
 
-    const result = await capturedFlowFn({
+    expect((await capturedFlowFn({
       url: "https://example.com/recipe",
-    });
-
-    expect(result.result).toBe("NG");
+    })).result).toBe("NG");
     expect(txSet).not.toHaveBeenCalled();
     expect(txUpdate).not.toHaveBeenCalled();
     expect(mockGenerate).not.toHaveBeenCalled();
