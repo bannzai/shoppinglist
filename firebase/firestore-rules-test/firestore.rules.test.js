@@ -11,11 +11,13 @@ const {
   doc,
   getDoc,
   getDocs,
+  onSnapshot,
   orderBy,
   query,
   setDoc,
   Timestamp,
   updateDoc,
+  waitForPendingWrites,
   where,
   arrayRemove,
   arrayUnion,
@@ -660,5 +662,67 @@ describe('userCategoryAxes/{id}/categories（グループ内read共有・write�
     await seed(categoryPath, { userID: 'alice', name: 'カテゴリ' });
     const d = db('charlie');
     await assertFails(getDoc(doc(d, categoryPath)));
+  });
+});
+
+// 11-2. 軸の作成とカテゴリの購読の順序 (Issue #744)
+describe('軸を作った直後の、その軸のカテゴリの購読', () => {
+  // lib/provider/group_category.dart の groupCategories と同じ形のクエリ
+  const categoriesQuery = (firestore, axisPath) =>
+    query(
+      collection(firestore, `${axisPath}/categories`),
+      where('userID', '==', 'alice'),
+      orderBy('order')
+    );
+
+  // 購読の最初の結果。通れば 'snapshot'、拒否されればエラーコードで解決する
+  const firstResult = (target) =>
+    new Promise((resolve) => {
+      const unsubscribe = onSnapshot(
+        target,
+        () => {
+          unsubscribe();
+          resolve('snapshot');
+        },
+        (error) => resolve(error.code)
+      );
+    });
+
+  test('軸がサーバーに無い間の購読は拒否され、軸ができても回復せず、購読し直すと通る', async () => {
+    const axisPath = 'groups/g1/userCategoryAxes/axis_new';
+    const d = db('alice');
+    const events = [];
+    await new Promise((resolve) => {
+      onSnapshot(
+        categoriesQuery(d, axisPath),
+        () => events.push('snapshot'),
+        (error) => {
+          events.push(error.code);
+          resolve();
+        }
+      );
+    });
+    await setDoc(doc(d, axisPath), { userID: 'alice', name: 'デフォルト', order: 0 });
+    expect(await firstResult(categoriesQuery(d, axisPath))).toBe('snapshot');
+    expect(events).toEqual(['permission-denied']);
+  });
+
+  test('サーバーに無い軸の文書の購読も拒否される (軸の購読では軸が届くのを待てない)', async () => {
+    expect(
+      await firstResult(doc(db('alice'), 'groups/g1/userCategoryAxes/axis_missing'))
+    ).toBe('permission-denied');
+  });
+
+  // groupCategories の回復の手順。拒否された時点で軸の書き込みはまだ受理されていないため、
+  // setDoc の完了ではなく waitForPendingWrites で受理を待つ
+  test('拒否された後、書き込みの受理を waitForPendingWrites で待って購読し直すと通る', async () => {
+    const axisPath = 'groups/g1/userCategoryAxes/axis_pending';
+    const d = db('alice');
+    expect(await firstResult(categoriesQuery(d, axisPath))).toBe('permission-denied');
+
+    const written = setDoc(doc(d, axisPath), { userID: 'alice', name: 'デフォルト', order: 0 });
+    await waitForPendingWrites(d);
+    expect(await firstResult(categoriesQuery(d, axisPath))).toBe('snapshot');
+    await written;
   });
 });

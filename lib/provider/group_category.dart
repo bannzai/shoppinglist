@@ -198,12 +198,73 @@ Stream<List<GroupCategory>> groupCategories(
   if (currentUserID == null) {
     return Stream.value(const <GroupCategory>[]);
   }
-  return database
+  return _watchGroupCategories(
+    database: database,
+    categoryAxisID: categoryAxisID,
+    userID: currentUserID,
+  );
+}
+
+/// 軸 [categoryAxisID] のうち [userID] が所有するカテゴリの購読。
+///
+/// 作った直後の軸は、サーバーに届く前に端末側の書き込みで [groupCategoryAxes] に流れる。
+/// firestore.rules はサーバーに軸が無い間のカテゴリの読み取りを拒否し、拒否された購読は
+/// 軸が届いた後も回復しない (Issue #744)。そのため permission-denied になったら、端末の
+/// 書き込みがサーバーに受理されるのを待って 1 回だけ購読し直す。それでも拒否されるなら
+/// 権限が無いとみなしてエラーを流す。
+/// 軸の文書の購読で待たないのは、サーバーに無い文書の読み取りも拒否されるため。
+Stream<List<GroupCategory>> _watchGroupCategories({
+  required GroupDatabase database,
+  required String categoryAxisID,
+  required String userID,
+}) {
+  final query = database
       .categoriesReference(categoryAxisID: categoryAxisID)
-      .where(GroupCategoryFirestoreKeys.userID, isEqualTo: currentUserID)
-      .orderBy(GroupCategoryFirestoreKeys.order)
-      .snapshots()
-      .map((event) => event.docs.map((doc) => doc.data()).toList());
+      .where(GroupCategoryFirestoreKeys.userID, isEqualTo: userID)
+      .orderBy(GroupCategoryFirestoreKeys.order);
+  StreamSubscription<List<GroupCategory>>? subscription;
+  late final StreamController<List<GroupCategory>> controller;
+
+  /// カテゴリを購読して [controller] に流す。[subscription] を新しい購読に置き換える。
+  /// [isResubscription] は拒否された後の購読し直しか。true なら拒否もそのまま流す。
+  void listenCategories({required bool isResubscription}) {
+    subscription = query
+        .snapshots()
+        .map((snapshot) => snapshot.docs.map((doc) => doc.data()).toList())
+        .listen(
+          controller.add,
+          onError: (Object error, StackTrace stackTrace) async {
+            if (isResubscription ||
+                error is! FirebaseException ||
+                error.code != 'permission-denied') {
+              controller.addError(error, stackTrace);
+              return;
+            }
+            try {
+              await query.firestore.waitForPendingWrites();
+            } on FirebaseException catch (_) {
+              // 待っている間にユーザーが替わると待機が失敗する。元の拒否を流す。
+              if (controller.hasListener) {
+                controller.addError(error, stackTrace);
+              }
+              return;
+            }
+            if (!controller.hasListener) {
+              return;
+            }
+            await subscription?.cancel();
+            if (controller.hasListener) {
+              listenCategories(isResubscription: true);
+            }
+          },
+        );
+  }
+
+  controller = StreamController<List<GroupCategory>>(
+    onListen: () => listenCategories(isResubscription: false),
+    onCancel: () => subscription?.cancel(),
+  );
+  return controller.stream;
 }
 
 class GroupCategoryAdd {
