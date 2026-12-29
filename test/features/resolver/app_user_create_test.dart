@@ -1,10 +1,18 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shoppinglist/entity/app_user.dart';
 import 'package:shoppinglist/entity/app_user_private.dart';
 import 'package:shoppinglist/features/resolver/app_user_create.dart';
 import 'package:shoppinglist/features/resolver/database.dart';
+import 'package:shoppinglist/provider/app_user.dart';
+import 'package:shoppinglist/style/theme.dart';
+import 'package:shoppinglist/style/tokens.dart';
+import '../../helpers/localized_test_app.dart';
 
 /// 本人の文書をメモリに持つ [UserDatabase]。
 class _FakeUserDatabase extends UserDatabase {
@@ -92,7 +100,7 @@ class _FakeUser extends Fake implements User {
   _FakeUser({this.reloadError});
 
   /// Auth への問い合わせが返すエラー。null なら認証のユーザーがまだある。
-  final FirebaseAuthException? reloadError;
+  FirebaseAuthException? reloadError;
 
   @override
   String? get displayName => '表示名';
@@ -186,6 +194,72 @@ void main() {
 
       expect(documents, {'users': 'existing'});
       expect(firebaseAuth.signOutCount, 0);
+    });
+  });
+
+  group('AppUserCreateResolver', () {
+    testWidgets('アプリを開いたままの間に別の端末でアカウントを削除したら、前面に戻した時に文書を作らずサインアウトする', (
+      tester,
+    ) async {
+      final documents = <String, Object?>{'users': 'existing'};
+      final firebaseAuth = _FakeFirebaseAuth();
+      final firebaseUser = _FakeUser();
+      final appUsers = StreamController<AppUser?>();
+      addTearDown(appUsers.close);
+      final userDatabase = _FakeUserDatabase(documents: documents);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            userDatabaseProvider.overrideWithValue(userDatabase),
+            optionalAppUserProvider.overrideWith((ref) => appUsers.stream),
+            appUserCreateProvider.overrideWithValue(
+              AppUserCreate(
+                userDatabase: userDatabase,
+                firebaseAuth: firebaseAuth,
+              ),
+            ),
+          ],
+          child: localizedTestApp(
+            theme: buildAppTheme(accent: AccentPreset.shu),
+            home: AppUserCreateResolver(
+              firebaseUser: firebaseUser,
+              builder: (_) => const Placeholder(),
+            ),
+          ),
+        ),
+      );
+      appUsers.add(const AppUser(id: 'user-1'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(Placeholder), findsOneWidget);
+
+      // 削除の処理の途中: 文書だけが消え、認証のユーザーはまだある。
+      documents.clear();
+      appUsers.add(null);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(Placeholder), findsNothing);
+      expect(documents, isEmpty);
+      expect(firebaseAuth.signOutCount, 0);
+
+      // 削除が終わった後に、アプリを背面から前面に戻す。
+      firebaseUser.reloadError = FirebaseAuthException(code: 'user-not-found');
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+        await tester.pump();
+      }
+
+      expect(firebaseAuth.signOutCount, 1);
+      expect(documents, isEmpty);
     });
   });
 }

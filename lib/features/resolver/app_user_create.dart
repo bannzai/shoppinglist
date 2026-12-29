@@ -12,6 +12,9 @@ import 'package:shoppinglist/features/resolver/database.dart';
 import 'package:shoppinglist/provider/app_user.dart';
 import 'package:shoppinglist/provider/user_developer_token_sync.dart';
 import 'package:riverpod_annotation/experimental/scope.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part 'app_user_create.g.dart';
 
 class AppUserCreate {
   final UserDatabase userDatabase;
@@ -30,14 +33,8 @@ class AppUserCreate {
     if (document.exists) {
       return;
     }
-    try {
-      await firebaseUser.reload();
-    } on FirebaseAuthException catch (e) {
-      if (e.code == 'user-not-found' || e.code == 'user-token-expired') {
-        await firebaseAuth.signOut();
-        return;
-      }
-      rethrow;
+    if (await signOutIfAuthUserIsMissing(firebaseUser: firebaseUser)) {
+      return;
     }
     final batch = userDatabase.userReference().firestore.batch();
     batch.set(
@@ -61,13 +58,41 @@ class AppUserCreate {
     );
     await batch.commit();
   }
+
+  /// Auth へ問い合わせ、認証のユーザーが既に無ければサインアウトして true を返す。
+  ///
+  /// 問い合わせに失敗した時 (通信エラー等) は、サインアウトせずにエラーを投げる。
+  Future<bool> signOutIfAuthUserIsMissing({required User firebaseUser}) async {
+    try {
+      await firebaseUser.reload();
+    } on FirebaseAuthException catch (e) {
+      // アカウントを削除した後に Auth が返すコード。
+      // user-not-found: https://firebase.google.com/docs/auth/ios/errors
+      // user-token-expired: https://firebase.google.com/docs/reference/node/firebase.auth.Error
+      if (e.code == 'user-not-found' || e.code == 'user-token-expired') {
+        await firebaseAuth.signOut();
+        return true;
+      }
+      rethrow;
+    }
+    return false;
+  }
+}
+
+/// [AppUserCreate] を提供する Provider。
+@Riverpod(dependencies: [userDatabase])
+AppUserCreate appUserCreate(Ref ref) {
+  return AppUserCreate(
+    userDatabase: ref.watch(userDatabaseProvider),
+    firebaseAuth: FirebaseAuth.instance,
+  );
 }
 
 /// AppUserドキュメントの作成を担当するResolver。
 /// appUserProvider（data()!）はここでは使用しない。初回ログイン時にドキュメントが
 /// まだ存在しない状態でストリームが発火すると Null check エラーになるため、
 /// optionalAppUserProvider（data()、nullable）を使用する。
-@Dependencies([optionalAppUser, userDatabase, userDeveloperTokenSync])
+@Dependencies([optionalAppUser, appUserCreate, userDeveloperTokenSync])
 class AppUserCreateResolver extends HookConsumerWidget {
   final User firebaseUser;
   final Widget Function(BuildContext) builder;
@@ -81,10 +106,7 @@ class AppUserCreateResolver extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final optionalAppUser = ref.watch(optionalAppUserProvider);
-    final appUserCreate = AppUserCreate(
-      userDatabase: ref.watch(userDatabaseProvider),
-      firebaseAuth: FirebaseAuth.instance,
-    );
+    final appUserCreate = ref.watch(appUserCreateProvider);
     final userDeveloperTokenSync = ref.watch(userDeveloperTokenSyncProvider);
 
     // 初回ログイン時にFirestoreにAppUserドキュメントが存在しない場合、ここで作成する。
@@ -97,6 +119,19 @@ class AppUserCreateResolver extends HookConsumerWidget {
       }();
       return null;
     }, []);
+
+    // アプリを開いたままの間に別の端末でアカウントを削除すると、本人の文書だけが先に消える。
+    // 文書が無い間は、アプリを前面に戻すたびに認証のユーザーを確かめ、無ければサインインの画面に戻す。
+    // 削除の処理の途中は認証のユーザーがまだ残っているため、ここでは文書を作らない。
+    final appLifecycleState = useAppLifecycleState();
+    final isAppUserMissing =
+        optionalAppUser.hasValue && optionalAppUser.value == null;
+    useEffect(() {
+      if (isAppUserMissing && appLifecycleState == AppLifecycleState.resumed) {
+        appUserCreate.signOutIfAuthUserIsMissing(firebaseUser: firebaseUser);
+      }
+      return null;
+    }, [isAppUserMissing, appLifecycleState]);
 
     return optionalAppUser.when(
       data: (appUser) {
