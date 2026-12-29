@@ -5,6 +5,10 @@ import { onCallGenkit } from "firebase-functions/https";
 import * as z from "zod";
 import { ai } from "../utils/genkit";
 import { currentAuthUID } from "../utils/currentAuthUID";
+import {
+  missingUserErrorMessage,
+  userDocumentExists,
+} from "../utils/userDocument";
 import { appAuthPolicy } from "../utils/authPolicy";
 import {
   fetchPremiumEntitlementState,
@@ -33,6 +37,7 @@ const ResponseSchema = z.union([
  * (Issue #683) はこの写しを `get()` で読む。クライアントは RevenueCat の CustomerInfo が
  * 変わるたびに呼ぶ。書き込み先は rules でクライアントからの書き込みを拒否している。
  * 取得に失敗した場合は写しを書き換えずに NG を返す (一時的な失敗で有料会員を無料扱いにしないため)。
+ * 本人の users の文書が無い時も、アカウントを削除した人の写しを作り直さないように NG を返す。
  * 同じ RevenueCat の状態に対しては同じ内容を書くため冪等。
  *
  * ## 検証用パラメータ例
@@ -57,11 +62,15 @@ const syncPremiumEntitlementFlow = ai.defineFlow(
       }
 
       const premiumEntitlementState = await fetchPremiumEntitlementState(uid);
-      await admin
-        .firestore()
-        .collection(`users/${uid}/premiumEntitlements`)
-        .doc(premiumEntitlementDocumentID({ userID: uid }))
-        .set(
+      const firestore = admin.firestore();
+      await firestore.runTransaction(async (transaction) => {
+        if (!(await userDocumentExists({ transaction, userID: uid }))) {
+          throw new Error(missingUserErrorMessage);
+        }
+        transaction.set(
+          firestore
+            .collection(`users/${uid}/premiumEntitlements`)
+            .doc(premiumEntitlementDocumentID({ userID: uid })),
           {
             userID: uid,
             isPremium: premiumEntitlementState.isPremium,
@@ -74,6 +83,7 @@ const syncPremiumEntitlementFlow = ai.defineFlow(
           },
           { merge: true }
         );
+      });
 
       logger.info(
         `Synced premium entitlement of ${uid}: ${premiumEntitlementState.isPremium}`
