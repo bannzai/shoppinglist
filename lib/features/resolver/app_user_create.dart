@@ -21,10 +21,23 @@ class AppUserCreate {
 
   AppUserCreate({required this.userDatabase, required this.firebaseAuth});
 
+  /// 本人の文書が無い時に、端末に残るサインインの情報から users と privates の文書を作る。
+  ///
+  /// 別の端末でアカウントを削除した後も、この端末のサインインの情報と ID トークンはしばらく残る。
+  /// 消した人の文書を作り直さないように、作る前に Auth へ問い合わせ、認証のユーザーが既に無ければサインアウトする。
   Future<void> call({required User firebaseUser}) async {
     final document = await userDatabase.userReference().get();
     if (document.exists) {
       return;
+    }
+    try {
+      await firebaseUser.reload();
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'user-not-found' || e.code == 'user-token-expired') {
+        await firebaseAuth.signOut();
+        return;
+      }
+      rethrow;
     }
     final batch = userDatabase.userReference().firestore.batch();
     batch.set(
