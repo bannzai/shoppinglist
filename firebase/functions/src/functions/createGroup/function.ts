@@ -5,7 +5,10 @@ import { onCallGenkit } from "firebase-functions/https";
 import * as z from "zod";
 import { ai } from "../utils/genkit";
 import { currentAuthUID } from "../utils/currentAuthUID";
-import { missingUserErrorMessage } from "../utils/userDocument";
+import {
+  missingUserErrorMessage,
+  userDocumentExists,
+} from "../utils/userDocument";
 import { appAuthPolicy } from "../utils/authPolicy";
 import {
   hasPremiumEntitlement,
@@ -118,11 +121,10 @@ const createGroupFlow = ai.defineFlow(
       // write より前に置く。上限超過時は write を行わず理由文字列を返してロールバック相当にする。
       const rejectionMessage = await firestore.runTransaction(
         async (transaction) => {
-          const userSnapshot = await transaction.get(userRef);
-          // アカウントを削除した人の users の文書とグループを作り直さない
-          if (!userSnapshot.exists) {
+          if (!(await userDocumentExists({ transaction, userID: uid }))) {
             return missingUserErrorMessage;
           }
+          const userSnapshot = await transaction.get(userRef);
           if (!isPremium) {
             const ownedGroupsSnapshot = await transaction.get(ownedGroupsQuery);
             if (
