@@ -9,15 +9,22 @@ import 'package:shoppinglist/features/resolver/database.dart';
 import 'package:shoppinglist/provider/current_user_id.dart';
 import 'package:shoppinglist/provider/group_category.dart';
 
+/// 購読するカテゴリの軸があるグループ。
 const _groupID = 'group-1';
+
+/// 購読するカテゴリの軸。
 const _categoryAxisID = 'axis-1';
+
+/// 軸とカテゴリの所有者。
 const _userID = 'user-1';
 
+/// サーバーに軸が無い間のカテゴリの購読が受けるエラー。
 final _permissionDenied = FirebaseException(
   plugin: 'cloud_firestore',
   code: 'permission-denied',
 );
 
+/// 購読が通った時に流れるカテゴリ。
 const _category = GroupCategory(
   id: 'category-1',
   groupID: _groupID,
@@ -105,19 +112,31 @@ class _FakeCategoriesReference extends Fake
   }
 }
 
+/// カテゴリの文書を 1 件だけ持つ、購読の結果のフェイク。
 class _FakeCategoriesSnapshot extends Fake
     implements QuerySnapshot<GroupCategory> {
   @override
-  List<QueryDocumentSnapshot<GroupCategory>> get docs => [
-    _FakeCategoryDocument(),
-  ];
+  final List<QueryDocumentSnapshot<GroupCategory>> docs;
+
+  _FakeCategoriesSnapshot({
+    required QueryDocumentSnapshot<GroupCategory> document,
+  }) : docs = [document];
 }
 
 // ignore: subtype_of_sealed_class
+/// [_category] に変換できるカテゴリの文書のフェイク。
 class _FakeCategoryDocument extends Fake
     implements QueryDocumentSnapshot<GroupCategory> {
   @override
   GroupCategory data() => _category;
+}
+
+// ignore: subtype_of_sealed_class
+/// [GroupCategory] に変換できないカテゴリの文書のフェイク。
+class _FakeBrokenCategoryDocument extends Fake
+    implements QueryDocumentSnapshot<GroupCategory> {
+  @override
+  GroupCategory data() => throw const FormatException('broken');
 }
 
 @Dependencies([groupCategories])
@@ -157,7 +176,9 @@ void main() {
     expect(database.categoriesControllers, hasLength(2));
     expect(database.categoriesControllers.first.hasListener, isFalse);
 
-    database.categoriesControllers.last.add(_FakeCategoriesSnapshot());
+    database.categoriesControllers.last.add(
+      _FakeCategoriesSnapshot(document: _FakeCategoryDocument()),
+    );
     await pumpEventQueue();
     expect(categories.read().value, [_category]);
   });
@@ -207,6 +228,38 @@ void main() {
     expect(database.categoriesControllers.single.hasListener, isFalse);
 
     database.firestore.pendingWrites.single.complete();
+    await pumpEventQueue();
+    expect(database.categoriesControllers, hasLength(1));
+  });
+
+  test('カテゴリの文書を変換できない時は、読み込み中のままにせずエラーを流す', () async {
+    database.categoriesControllers.single.add(
+      _FakeCategoriesSnapshot(document: _FakeBrokenCategoryDocument()),
+    );
+    await pumpEventQueue();
+
+    expect(categories.read().error, isA<FormatException>());
+    expect(database.firestore.pendingWrites, isEmpty);
+  });
+
+  test('FirebaseException でないエラーは購読し直さずそのまま流す', () async {
+    final error = StateError('unexpected');
+    database.categoriesControllers.single.addError(error);
+    await pumpEventQueue();
+
+    expect(categories.read().error, error);
+    expect(database.firestore.pendingWrites, isEmpty);
+  });
+
+  test('待っている間に破棄された後で待機が失敗しても、購読し直さない', () async {
+    database.categoriesControllers.single.addError(_permissionDenied);
+    await pumpEventQueue();
+    categories.close();
+    await pumpEventQueue();
+
+    database.firestore.pendingWrites.single.completeError(
+      FirebaseException(plugin: 'cloud_firestore', code: 'cancelled'),
+    );
     await pumpEventQueue();
     expect(database.categoriesControllers, hasLength(1));
   });

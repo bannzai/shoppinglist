@@ -708,13 +708,15 @@ describe('軸を作った直後の、その軸のカテゴリの購読', () => {
   });
 
   test('サーバーに無い軸の文書の購読も拒否される (軸の購読では軸が届くのを待てない)', async () => {
-    const axis = doc(db('alice'), 'groups/g1/userCategoryAxes/axis_missing');
-    expect(await firstResult(axis)).toBe('permission-denied');
+    expect(
+      await firstResult(doc(db('alice'), 'groups/g1/userCategoryAxes/axis_missing'))
+    ).toBe('permission-denied');
   });
 
   // 端末側の書き込みで軸が見えた時点で購読を始めるアプリの順序。拒否されたら、端末の書き込みが
   // サーバーに受理されるのを待って 1 回だけ購読し直す (groupCategories と同じ)。
   test('端末側の書き込みで軸が見えた時点で購読しても、軸が届いた後に購読し直せば通る', async () => {
+    // 拒否されるかは書き込みとの競争で決まる。計測では 50 回中 50 回拒否されたため、10 回で足りる
     for (let i = 0; i < 10; i += 1) {
       const axisPath = `groups/g1/userCategoryAxes/axis_${i}`;
       const d = db('alice');
