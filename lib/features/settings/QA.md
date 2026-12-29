@@ -242,19 +242,19 @@ debug ビルドで「サインアウト」確定後、終了アラートは表�
 
 ## 7. アカウント削除
 
-- [x] **確認ダイアログを経てアカウントを削除する**: 「アカウントを削除する」タップで「ユーザー情報を削除します」確認ダイアログが開き、「削除する」で `currentUser.delete()` を実行。成功で「アカウントを削除しました」完了ダイアログ→「終了する」で `exit(0)`（debug/release 問わず）
-- [ ] **再認証が必要な場合は再ログインを促す**: 削除時に `requires-recent-login` が返る場合は「再ログインしてください」ダイアログを表示し、Apple / Google で再認証後に削除を再実行する
-  - ⏭️ スキップ: `requires-recent-login` は Apple/Google サインインで一定時間経過後の再認証を要求する場合にのみ発生し、QA で使用する匿名サインインでは発生しない。実機で意図的に再現する手段がないため未実行（詳細は下記動作確認エビデンス参照）
+- [ ] **確認ダイアログを経てアカウントを削除する**: 「アカウントを削除する」タップで「ユーザー情報を削除します」確認ダイアログが開き、「削除する」で Functions の `deleteAccount` を実行し、`users/{userID}` とその下の文書・所属グループの本人の `userProfiles` の文書・Firebase Authentication のユーザーを消してサインアウトする。成功で「アカウントを削除しました」完了ダイアログ→「終了する」で `exit(0)`（debug/release 問わず）
+- [ ] **再認証が必要な場合は再ログインを促す**: 最後のサインインから 5 分を過ぎて `deleteAccount` が statusCode 401 を返す場合は「再ログインしてください」ダイアログを表示し、Apple / Google で再認証後に削除を再実行する
+  - ⏭️ スキップ: 再認証は Apple / Google と連携したアカウントにだけ求め、QA で使用する匿名サインインでは求めないため未実行。連携したアカウントでサインインし、5 分待ってから削除すると確かめられる
 
 #### 動作確認
 <details>
 <summary>動作確認エビデンス</summary>
 
-### **確認ダイアログを経てアカウントを削除する**: 「アカウントを削除する」タップで「ユーザー情報を削除します」確認ダイアログが開き、「削除する」で `currentUser.delete()` を実行。成功で「アカウントを削除しました」完了ダイアログ→「終了する」で `exit(0)`（debug/release 問わず）
+### **確認ダイアログを経てアカウントを削除する**: 「アカウントを削除する」タップで「ユーザー情報を削除します」確認ダイアログが開き、「削除する」で Functions の `deleteAccount` を実行し、`users/{userID}` とその下の文書・所属グループの本人の `userProfiles` の文書・Firebase Authentication のユーザーを消してサインアウトする。成功で「アカウントを削除しました」完了ダイアログ→「終了する」で `exit(0)`（debug/release 問わず）
 
 <details><summary>動作確認スクショ</summary>
 
-**確認日: 2026-07-15**
+**確認日: 2026-07-15**（`currentUser.delete()` で削除していた時の確認。`deleteAccount` に変えた後は未確認）
 <img src="https://pub-7f3469dd3e2e445b9b8ec2d1381b5ea8.r2.dev/bannzai/shoppinglist/20260715/a2e7da4c-1442-4114-ac45-00f4a6a654d1.png" width="320">
 <img src="https://pub-7f3469dd3e2e445b9b8ec2d1381b5ea8.r2.dev/bannzai/shoppinglist/20260715/5f56b7c3-5927-40eb-b37e-b0ba7d3c208d.png" width="320">
 
@@ -262,11 +262,11 @@ debug ビルドで「サインアウト」確定後、終了アラートは表�
 
 </details>
 
-### **再認証が必要な場合は再ログインを促す**: 削除時に `requires-recent-login` が返る場合は「再ログインしてください」ダイアログを表示し、Apple / Google で再認証後に削除を再実行する
+### **再認証が必要な場合は再ログインを促す**: 最後のサインインから 5 分を過ぎて `deleteAccount` が statusCode 401 を返す場合は「再ログインしてください」ダイアログを表示し、Apple / Google で再認証後に削除を再実行する
 
 <details><summary>動作確認スクショ</summary>
 
-⏭️ スキップ: `requires-recent-login` は Firebase Auth が Apple/Google サインインで一定時間経過後の再認証を要求する場合にのみ発生し、QA で使用する匿名サインインでは発生しない。実機で意図的に再現する手段がないため未実行。`lib/components/button/user_delete.dart:106-165` で `FirebaseAuthException.code == 'requires-recent-login'` 時に「再ログインしてください」ダイアログを表示し、`isAppleLinked`/`isGoogleLinked` に応じて `appleReauthentification()` / `googleReauthentification()` を呼んで削除を再実行する実装をコードレビューで確認した。
+⏭️ スキップ: 未実行。サーバーの判定は `firebase/functions/src/functions/deleteAccount/function.test.ts`、クライアントが 401 を受け取ってサインアウトしないことは `test/components/button/delete_account_and_sign_out_test.dart` が確かめる。
 
 </details>
 
