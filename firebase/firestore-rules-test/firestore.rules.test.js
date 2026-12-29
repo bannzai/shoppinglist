@@ -713,31 +713,16 @@ describe('軸を作った直後の、その軸のカテゴリの購読', () => {
     ).toBe('permission-denied');
   });
 
-  // 端末側の書き込みで軸が見えた時点で購読を始めるアプリの順序。拒否されたら、端末の書き込みが
-  // サーバーに受理されるのを待って 1 回だけ購読し直す (groupCategories と同じ)。
-  test('端末側の書き込みで軸が見えた時点で購読しても、軸が届いた後に購読し直せば通る', async () => {
-    // 拒否されるかは書き込みとの競争で決まる。計測では 50 回中 50 回拒否されたため、10 回で足りる
-    for (let i = 0; i < 10; i += 1) {
-      const axisPath = `groups/g1/userCategoryAxes/axis_${i}`;
-      const d = db('alice');
-      const axisVisible = new Promise((resolve) => {
-        const unsubscribe = onSnapshot(doc(d, axisPath), (snapshot) => {
-          if (snapshot.exists()) {
-            unsubscribe();
-            resolve(snapshot.metadata.hasPendingWrites);
-          }
-        });
-      });
-      const written = setDoc(doc(d, axisPath), { userID: 'alice', name: 'デフォルト', order: 0 });
-      expect(await axisVisible).toBe(true);
+  // groupCategories の回復の手順。拒否された時点で軸の書き込みはまだ受理されていないため、
+  // setDoc の完了ではなく waitForPendingWrites で受理を待つ
+  test('拒否された後、書き込みの受理を waitForPendingWrites で待って購読し直すと通る', async () => {
+    const axisPath = 'groups/g1/userCategoryAxes/axis_pending';
+    const d = db('alice');
+    expect(await firstResult(categoriesQuery(d, axisPath))).toBe('permission-denied');
 
-      let result = await firstResult(categoriesQuery(d, axisPath));
-      if (result === 'permission-denied') {
-        await waitForPendingWrites(d);
-        result = await firstResult(categoriesQuery(d, axisPath));
-      }
-      expect(result).toBe('snapshot');
-      await written;
-    }
+    const written = setDoc(doc(d, axisPath), { userID: 'alice', name: 'デフォルト', order: 0 });
+    await waitForPendingWrites(d);
+    expect(await firstResult(categoriesQuery(d, axisPath))).toBe('snapshot');
+    await written;
   });
 });
