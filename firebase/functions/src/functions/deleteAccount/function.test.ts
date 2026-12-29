@@ -13,14 +13,16 @@ function mockDeleteDocument(path: string) {
   mockDocuments.delete(path);
 }
 
-/** パスの文書のメンバーの一覧から、arrayRemove で渡された ID を外す。 */
-function mockUpdateDocument(path: string, data: any) {
+/** パスの文書に更新のフィールドを書く。メンバーの一覧は、arrayRemove で渡された ID を外す。 */
+function mockUpdateDocument(path: string, updateFields: any) {
   mockDocuments.set(path, {
+    ...mockDocuments.get(path),
+    ...updateFields,
     memberUserIDs: mockDocuments
       .get(path)
       .memberUserIDs.filter(
         (memberUserID: string) =>
-          memberUserID !== data.memberUserIDs.mockArrayRemove,
+          memberUserID !== updateFields.memberUserIDs.mockArrayRemove,
       ),
   });
 }
@@ -71,8 +73,11 @@ jest.mock("firebase-admin", () => ({
       runTransaction: async (updateFunction: any) => {
         const writes: { path: string; apply: () => void }[] = [];
         await updateFunction({
-          update: ({ path }: any, data: any) =>
-            writes.push({ path, apply: () => mockUpdateDocument(path, data) }),
+          update: ({ path }: any, updateFields: any) =>
+            writes.push({
+              path,
+              apply: () => mockUpdateDocument(path, updateFields),
+            }),
           delete: ({ path }: any) =>
             writes.push({ path, apply: () => mockDeleteDocument(path) }),
         });
@@ -207,9 +212,11 @@ describe("deleteAccount", () => {
 
   test("正常系: 所属する全グループのメンバーの一覧から本人だけが外れ、所属していないグループは変わらない", async () => {
     expect((await capturedFlowFn({})).result).toBe("OK");
-    expect(mockDocuments.get("groups/group-1").memberUserIDs).toEqual([
-      "user-2",
-    ]);
+    expect(mockDocuments.get("groups/group-1")).toEqual({
+      memberUserIDs: ["user-2"],
+      updatedDateTime: "server-timestamp",
+      serverUpdatedDateTime: "server-timestamp",
+    });
     expect(mockDocuments.get("groups/group-2").memberUserIDs).toEqual([]);
     expect(mockDocuments.get("groups/group-3").memberUserIDs).toEqual([
       "user-2",

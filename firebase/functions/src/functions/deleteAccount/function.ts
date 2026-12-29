@@ -36,6 +36,7 @@ const recentLoginSeconds = 5 * 60;
 function requiresRecentLogin(
   token: admin.auth.DecodedIdToken | undefined,
 ): boolean {
+  // identities が無い時も空と同じにゲストとして扱う。再ログインを求めると、手段の無いゲストが削除できなくなるため。
   if (!token || Object.keys(token.firebase.identities ?? {}).length === 0) {
     return false;
   }
