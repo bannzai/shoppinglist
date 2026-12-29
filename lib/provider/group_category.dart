@@ -222,13 +222,17 @@ Stream<List<GroupCategory>> _watchGroupCategories({
       .categoriesReference(categoryAxisID: categoryAxisID)
       .where(GroupCategoryFirestoreKeys.userID, isEqualTo: userID)
       .orderBy(GroupCategoryFirestoreKeys.order);
-  StreamSubscription<QuerySnapshot<GroupCategory>>? subscription;
+  StreamSubscription<List<GroupCategory>>? subscription;
   late final StreamController<List<GroupCategory>> controller;
 
+  /// カテゴリを購読して [controller] に流す。[subscription] を新しい購読に置き換える。
+  /// [isResubscription] は拒否された後の購読し直しか。true なら拒否もそのまま流す。
   void listenCategories({required bool isResubscription}) {
-    subscription = query.snapshots().listen(
-      (snapshot) =>
-          controller.add(snapshot.docs.map((doc) => doc.data()).toList()),
+    final categories = query.snapshots().map(
+      (snapshot) => snapshot.docs.map((doc) => doc.data()).toList(),
+    );
+    subscription = categories.listen(
+      controller.add,
       onError: (Object error, StackTrace stackTrace) async {
         if (isResubscription ||
             error is! FirebaseException ||
