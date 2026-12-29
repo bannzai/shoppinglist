@@ -120,6 +120,13 @@ if (
 
 if (
   !process.env.FUNCTION_NAME ||
+  process.env.FUNCTION_NAME === "deleteAccount"
+) {
+  exports.deleteAccount = require("./functions/deleteAccount/function");
+}
+
+if (
+  !process.env.FUNCTION_NAME ||
   process.env.FUNCTION_NAME === "uploadReceiptImage"
 ) {
   exports.uploadReceiptImage = require("./functions/uploadReceiptImage/function");

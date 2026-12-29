@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -10,12 +11,20 @@ import 'package:shoppinglist/components/loading/loading.dart';
 import 'package:shoppinglist/features/resolver/auth.dart';
 import 'package:shoppinglist/l10n/l10n.dart';
 
+import 'package:shoppinglist/utils/functions/firebase_function.dart';
 import 'package:shoppinglist/utils/logger/analytics.dart';
 import 'package:shoppinglist/utils/logger/error.dart';
 import 'package:riverpod_annotation/experimental/scope.dart';
 
 class DeleteUserButton extends HookConsumerWidget {
-  const DeleteUserButton({super.key});
+  const DeleteUserButton({
+    super.key,
+    this.deleteAccount = _deleteCurrentAccount,
+  });
+
+  /// 確認のダイアログで確定した時に行う、アカウントの削除とサインアウト。
+  /// 再ログインが要る時は statusCode が 401 の [FunctionsCallException] を投げる。
+  final Future<void> Function() deleteAccount;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -98,15 +107,15 @@ class DeleteUserButton extends HookConsumerWidget {
     required bool isGoogleLinked,
   }) async {
     try {
-      await FirebaseAuth.instance.currentUser?.delete();
+      await deleteAccount();
       if (context.mounted) {
         showDialog(
           context: context,
           builder: (context) => const _CompletedDialog(),
         );
       }
-    } on FirebaseAuthException catch (error, stackTrace) {
-      if (error.code == 'requires-recent-login') {
+    } on FunctionsCallException catch (error, stackTrace) {
+      if (error.statusCode == 401) {
         if (!context.mounted) {
           return;
         }
@@ -178,7 +187,7 @@ class DeleteUserButton extends HookConsumerWidget {
 }
 
 /// アカウント削除完了アラート。
-/// `FirebaseAuth.instance.currentUser?.delete()` 後に debug/release/profile
+/// [deleteAccountAndSignOut] の後に debug/release/profile
 /// すべてのビルドで表示し、「終了する」タップで `exit(0)` する。
 /// サインアウト完了フロー（page.dart の `_SignOutCompletedDialog`）と異なり、
 /// debug 時にダイアログを抑制する分岐を設けていないが、これは想定内の差分
@@ -233,6 +242,25 @@ class _CompletedDialog extends StatelessWidget {
       ),
     );
   }
+}
+
+/// サインイン中のアカウントを、アプリが接続している Functions と Auth で削除する。
+Future<void> _deleteCurrentAccount() => deleteAccountAndSignOut(
+  firebaseFunctions: functions,
+  firebaseAuth: FirebaseAuth.instance,
+);
+
+/// サーバーでアカウントを削除してから、端末のサインインの状態を消す。
+/// 発行済みの ID トークンは 1 時間有効で、無効になったかは Auth に問い合わせないと分からない。端末に残すと、
+/// 次の起動で消したはずの users の文書を作り直せてしまうため、サインアウトする。
+/// https://firebase.google.com/docs/auth/admin/manage-sessions
+/// 削除に失敗した時は、やり直せるようにサインインしたまま例外を投げる。
+Future<void> deleteAccountAndSignOut({
+  required FirebaseFunctions firebaseFunctions,
+  required FirebaseAuth firebaseAuth,
+}) async {
+  await firebaseFunctions.deleteAccount();
+  await firebaseAuth.signOut();
 }
 
 Future<void> appleReauthentification() async {
