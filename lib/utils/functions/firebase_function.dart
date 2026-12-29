@@ -360,10 +360,11 @@ extension FirebaseFunctionsExt on FirebaseFunctions {
   /// 再ログインが要る時は statusCode が 401 の [FunctionsCallException] を投げ、何も消さない。
   Future<void> deleteAccount() async {
     // GenKit の Functions は入力が null だと INTERNAL を返すため、空の Map を渡す。
-    final result = await httpsCallable(
-      'deleteAccount',
-    ).call(<String, dynamic>{});
-    _throwIfNotOK(mapToJSON(result.data));
+    _throwIfNotOK(
+      mapToJSON(
+        (await httpsCallable('deleteAccount').call(<String, dynamic>{})).data,
+      ),
+    );
   }
 
   /// レシート画像をFirebase Storageにアップロードし、ダウンロードURLを返す。

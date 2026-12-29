@@ -17,7 +17,14 @@ import 'package:shoppinglist/utils/logger/error.dart';
 import 'package:riverpod_annotation/experimental/scope.dart';
 
 class DeleteUserButton extends HookConsumerWidget {
-  const DeleteUserButton({super.key});
+  const DeleteUserButton({
+    super.key,
+    this.deleteAccount = _deleteCurrentAccount,
+  });
+
+  /// 確認のダイアログで確定した時に行う、アカウントの削除とサインアウト。
+  /// 再ログインが要る時は statusCode が 401 の [FunctionsCallException] を投げる。
+  final Future<void> Function() deleteAccount;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -100,10 +107,7 @@ class DeleteUserButton extends HookConsumerWidget {
     required bool isGoogleLinked,
   }) async {
     try {
-      await deleteAccountAndSignOut(
-        firebaseFunctions: functions,
-        firebaseAuth: FirebaseAuth.instance,
-      );
+      await deleteAccount();
       if (context.mounted) {
         showDialog(
           context: context,
@@ -240,9 +244,16 @@ class _CompletedDialog extends StatelessWidget {
   }
 }
 
+/// サインイン中のアカウントを、アプリが接続している Functions と Auth で削除する。
+Future<void> _deleteCurrentAccount() => deleteAccountAndSignOut(
+  firebaseFunctions: functions,
+  firebaseAuth: FirebaseAuth.instance,
+);
+
 /// サーバーでアカウントを削除してから、端末のサインインの状態を消す。
-/// サーバーでの削除は端末のサインインの状態を変えないため、サインアウトしないと、ID トークンの期限が
-/// 切れるまで、次の起動で消したはずの users の文書が作り直される。
+/// 発行済みの ID トークンは 1 時間有効で、無効になったかは Auth に問い合わせないと分からない。端末に残すと、
+/// 次の起動で消したはずの users の文書を作り直せてしまうため、サインアウトする。
+/// https://firebase.google.com/docs/auth/admin/manage-sessions
 /// 削除に失敗した時は、やり直せるようにサインインしたまま例外を投げる。
 Future<void> deleteAccountAndSignOut({
   required FirebaseFunctions firebaseFunctions,

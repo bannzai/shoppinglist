@@ -38,7 +38,7 @@ function mockCollectionReference(path: string): any {
               ([documentPath, data]) =>
                 documentPath.startsWith(`${path}/`) &&
                 documentPath.split("/").length === path.split("/").length + 1 &&
-                data[field]?.includes(value)
+                data[field]?.includes(value),
             )
             .map(([documentPath]) => ({
               id: documentPath.split("/").pop(),
@@ -155,10 +155,10 @@ describe("deleteAccount", () => {
       [...personalDocumentPaths, ...remainingDocumentPaths].map((path) => [
         path,
         { memberUserIDs: memberUserIDsByGroupPath[path] },
-      ])
+      ]),
     );
     mockCurrentContext.mockReturnValue(
-      linkedUserContext({ signedInSecondsAgo: 0 })
+      linkedUserContext({ signedInSecondsAgo: 0 }),
     );
   });
 
@@ -167,9 +167,7 @@ describe("deleteAccount", () => {
   });
 
   test("正常系: 本人の文書・非公開の文書・全グループの表示名の文書と認証のユーザーが消え、他のメンバーの文書と共有のデータは残る", async () => {
-    const result = await capturedFlowFn({});
-
-    expect(result.result).toBe("OK");
+    expect((await capturedFlowFn({})).result).toBe("OK");
     expect([...mockDocuments.keys()]).toEqual(remainingDocumentPaths);
     expect(mockDocuments.get("groups/group-1").memberUserIDs).toEqual([
       "user-1",
@@ -184,9 +182,7 @@ describe("deleteAccount", () => {
       ["users/user-1/privates/UserPrivate_users_user-1", {}],
     ]);
 
-    const result = await capturedFlowFn({});
-
-    expect(result.result).toBe("OK");
+    expect((await capturedFlowFn({})).result).toBe("OK");
     expect(mockDocuments.size).toBe(0);
     expect(mockDeleteUser).toHaveBeenCalledWith("user-1");
   });
@@ -196,9 +192,7 @@ describe("deleteAccount", () => {
     async (failingPath) => {
       mockFailingPath = failingPath;
 
-      const failedResult = await capturedFlowFn({});
-
-      expect(failedResult).toEqual({
+      expect(await capturedFlowFn({})).toEqual({
         result: "NG",
         error: { message: "アカウントの削除に失敗しました" },
       });
@@ -206,12 +200,11 @@ describe("deleteAccount", () => {
       expect(mockDeleteUser).not.toHaveBeenCalled();
 
       mockFailingPath = null;
-      const retriedResult = await capturedFlowFn({});
 
-      expect(retriedResult.result).toBe("OK");
+      expect((await capturedFlowFn({})).result).toBe("OK");
       expect([...mockDocuments.keys()]).toEqual(remainingDocumentPaths);
       expect(mockDeleteUser).toHaveBeenCalledTimes(1);
-    }
+    },
   );
 
   test("異常系: 認証のユーザーの削除で失敗しても、実行し直すと完了する", async () => {
@@ -224,7 +217,7 @@ describe("deleteAccount", () => {
 
   test("冪等: 認証のユーザーが既に消えていても OK を返す", async () => {
     mockDeleteUser.mockRejectedValue(
-      Object.assign(new Error("no user"), { code: "auth/user-not-found" })
+      Object.assign(new Error("no user"), { code: "auth/user-not-found" }),
     );
 
     expect((await capturedFlowFn({})).result).toBe("OK");
@@ -233,21 +226,19 @@ describe("deleteAccount", () => {
   test("異常系: 未認証の時は何も消さない", async () => {
     mockCurrentContext.mockReturnValue({});
 
-    const result = await capturedFlowFn({});
-
-    expect(result).toEqual({
+    expect(await capturedFlowFn({})).toEqual({
       result: "NG",
       error: { message: "認証されていません" },
     });
     expect(mockDocuments.size).toBe(
-      personalDocumentPaths.length + remainingDocumentPaths.length
+      personalDocumentPaths.length + remainingDocumentPaths.length,
     );
     expect(mockDeleteUser).not.toHaveBeenCalled();
   });
 
   test("境界値: 連携したアカウントは最後のサインインから 5 分ちょうどなら削除できる", async () => {
     mockCurrentContext.mockReturnValue(
-      linkedUserContext({ signedInSecondsAgo: 300 })
+      linkedUserContext({ signedInSecondsAgo: 300 }),
     );
 
     expect((await capturedFlowFn({})).result).toBe("OK");
@@ -255,7 +246,7 @@ describe("deleteAccount", () => {
 
   test("境界値: 連携したアカウントは最後のサインインから 5 分を過ぎると 401 を返し、何も消さない", async () => {
     mockCurrentContext.mockReturnValue(
-      linkedUserContext({ signedInSecondsAgo: 301 })
+      linkedUserContext({ signedInSecondsAgo: 301 }),
     );
 
     const result = await capturedFlowFn({});
@@ -263,7 +254,7 @@ describe("deleteAccount", () => {
     expect(result.result).toBe("NG");
     expect(result.statusCode).toBe(401);
     expect(mockDocuments.size).toBe(
-      personalDocumentPaths.length + remainingDocumentPaths.length
+      personalDocumentPaths.length + remainingDocumentPaths.length,
     );
     expect(mockDeleteUser).not.toHaveBeenCalled();
   });

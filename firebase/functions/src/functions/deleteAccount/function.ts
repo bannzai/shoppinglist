@@ -5,12 +5,10 @@ import * as z from "zod";
 import { ai } from "../utils/genkit";
 import { currentAuthUID } from "../utils/currentAuthUID";
 import { appAuthPolicy } from "../utils/authPolicy";
-import {
-  DataResponseSchema,
-  ErrorResponseSchema,
-} from "../../entity/response";
+import { DataResponseSchema, ErrorResponseSchema } from "../../entity/response";
 import { groupUserProfileDocumentID } from "../../entity/group_user_profile";
 
+/** アカウントの削除の結果。OK は渡す値を持たない。再ログインが要る NG だけが statusCode を持つ。 */
 const ResponseSchema = z.union([
   DataResponseSchema.extend({
     data: z.object({}),
@@ -27,11 +25,15 @@ const recentLoginSeconds = 5 * 60;
 
 /**
  * 呼び出し元の ID トークンについて、削除の前に再ログインが要るかを返す。
- * Admin SDK の deleteUser は、クライアント SDK の delete と違って直近のサインインを求めないため、ここで判定する。
- * ゲスト (匿名) は identities が空で、再ログインする手段が無いため求めない。
+ * クライアント SDK の削除は直近のサインインを求めるが、Admin SDK はサインインしていないユーザーも操作できるため、
+ * ここで判定する。
+ * https://firebase.google.com/docs/auth/flutter/manage-users
+ * https://firebase.google.com/docs/auth/admin/manage-users
+ * ゲスト (匿名) は再ログインする手段が無いため求めない。ゲストの ID トークンの identities が空であることは、
+ * Auth エミュレーターの発行した ID トークンで確かめた。
  */
 function requiresRecentLogin(
-  token: admin.auth.DecodedIdToken | undefined
+  token: admin.auth.DecodedIdToken | undefined,
 ): boolean {
   if (!token || Object.keys(token.firebase.identities ?? {}).length === 0) {
     return false;
@@ -92,19 +94,20 @@ const deleteAccountFlow = ai.defineFlow(
 
     try {
       const firestore = admin.firestore();
-      const groupsSnapshot = await firestore
-        .collection("groups")
-        .where("memberUserIDs", "array-contains", uid)
-        .get();
       await Promise.all(
-        groupsSnapshot.docs.map((groupDoc) =>
+        (
+          await firestore
+            .collection("groups")
+            .where("memberUserIDs", "array-contains", uid)
+            .get()
+        ).docs.map((groupDoc) =>
           groupDoc.ref
             .collection("userProfiles")
             .doc(
-              groupUserProfileDocumentID({ groupID: groupDoc.id, userID: uid })
+              groupUserProfileDocumentID({ groupID: groupDoc.id, userID: uid }),
             )
-            .delete()
-        )
+            .delete(),
+        ),
       );
       await firestore.recursiveDelete(firestore.collection("users").doc(uid));
       await deleteAuthUser({ userID: uid });
@@ -120,12 +123,12 @@ const deleteAccountFlow = ai.defineFlow(
         error: { message: "アカウントの削除に失敗しました" },
       };
     }
-  }
+  },
 );
 
 module.exports = onCallGenkit(
   {
     authPolicy: appAuthPolicy("deleteAccount"),
   },
-  deleteAccountFlow
+  deleteAccountFlow,
 );
