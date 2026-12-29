@@ -165,14 +165,13 @@ describe("acceptGroupInvitation", () => {
     mockCurrentContext.mockReturnValue({ auth: { uid: "new-user" } });
     mockGetUser.mockResolvedValue({ displayName: "New User" });
 
-    const mockInvitationRef = {
-      update: jest.fn(),
-      get: jest.fn().mockResolvedValue({
-        data: () => ({ status: "pending", inviterUserID: "user-1" }),
-      }),
-    };
     const mockInvitationDoc = {
-      ref: mockInvitationRef,
+      ref: {
+        update: jest.fn(),
+        get: jest.fn().mockResolvedValue({
+          data: () => ({ status: "pending", inviterUserID: "user-1" }),
+        }),
+      },
       data: () => ({
         groupID: "group-1",
         inviterUserID: "user-1",

@@ -90,7 +90,7 @@ async function cleanupTemporaryImage(filePath: string): Promise<void> {
  * ```
  *
  * ## 制限
- * - 認証必須
+ * - 認証必須。本人の users の文書が無い (アカウントを削除した) 時は NG を返し、利用回数を書かず AI も呼ばない
  * - 画像: JPEG/PNG/WebP/HEIC/HEIF、10MB以下
  * - 月次利用上限: 無料5回、プレミアム50回（UTC基準）
  * - groupID / shoppingListID（任意・両方セットで指定）: 指定すると生成に使った

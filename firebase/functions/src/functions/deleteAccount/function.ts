@@ -138,8 +138,6 @@ const deleteAccountFlow = ai.defineFlow(
       const firestore = admin.firestore();
       const userRef = firestore.collection("users").doc(uid);
       await leaveAllGroups({ userID: uid });
-      // 他の Function は users の文書が無ければ本人のデータを書かない (utils/userDocument.ts)。
-      // 先に消すことで、この後に探すサブコレクションとグループに、本人のデータが新しく増えない。
       await userRef.delete();
       await firestore.recursiveDelete(userRef);
       // 1 回目に探した後から users の文書を消すまでの間に、別の端末で参加したグループから外す。

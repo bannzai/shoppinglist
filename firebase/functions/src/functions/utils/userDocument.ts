@@ -11,7 +11,8 @@ export const missingUserErrorMessage =
  * 書き込みの前に確かめる。deleteAccount は users の文書を先に消してから残りを探すため、トランザクションは
  * 「文書を消す前に確定し、後の削除で消える」か「文書が無いのを見て書かない」のどちらかになる。
  *
- * `npm run genkit:start` の検証用のユーザーは users の文書を持たないため、文書があるものとして扱う。
+ * `npm run genkit:start` (package.json が GENKIT_ENV=dev を渡す) の検証用のユーザーは users の文書を持たないため、
+ * 文書があるものとして扱う。
  */
 export async function userDocumentExists({
   transaction,

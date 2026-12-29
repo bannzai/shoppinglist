@@ -224,7 +224,7 @@ async function safeFetchHTML({
  * ```
  *
  * ## 制限
- * - 認証必須
+ * - 認証必須。本人の users の文書が無い (アカウントを削除した) 時は NG を返し、利用回数を書かず AI も呼ばない
  * - URLはHTTPSのみ、2048文字以下、user:password付きURL不可
  * - SSRF対策: localhost / プライベートIP / リンクローカル宛先を拒否
  * - リダイレクトは追従しない

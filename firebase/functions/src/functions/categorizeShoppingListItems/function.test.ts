@@ -105,7 +105,10 @@ function setupFirestoreMocks(aiUsageRef: any) {
   });
 }
 
-/** トランザクションモックを設定するヘルパー。 */
+/**
+ * トランザクションモックを設定するヘルパー。
+ * userExists の既定値は、アカウントを削除していない通常のユーザーを表す true。
+ */
 function setupTransactionMock(
   aiUsageRef: any,
   aiUsageData: { exists: boolean; data: any },
