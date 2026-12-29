@@ -12,10 +12,13 @@ final functions = FirebaseFunctions.instanceFor(region: 'asia-northeast1');
 /// 規約（エラーメッセージは加工しない）に反して余分なプレフィックスが
 /// 画面に表示されてしまうため、代わりにこの例外を使う。
 class FunctionsCallException implements Exception {
-  FunctionsCallException(this.message);
+  FunctionsCallException(this.message, {required this.statusCode});
 
   /// バックエンドが返したエラーメッセージ。
   final String message;
+
+  /// バックエンドが NG の種類を区別するために返す HTTP のステータスコード。区別しない NG では null。
+  final int? statusCode;
 
   @override
   String toString() => message;
@@ -24,7 +27,10 @@ class FunctionsCallException implements Exception {
 /// Functions呼び出しの [response] が NG の場合、[FunctionsCallException] を投げる。
 void _throwIfNotOK(Map<String, dynamic> response) {
   if (response['result'] != 'OK') {
-    throw FunctionsCallException(response['error']['message'] as String);
+    throw FunctionsCallException(
+      response['error']['message'] as String,
+      statusCode: response['statusCode'] as int?,
+    );
   }
 }
 
@@ -348,6 +354,16 @@ extension FirebaseFunctionsExt on FirebaseFunctions {
     debugPrint('deleteShoppingList.result: ${result.data}');
     final response = mapToJSON(result.data);
     _throwIfNotOK(response);
+  }
+
+  /// サインイン中のアカウントと、本人の個人情報を持つ Firestore の文書を削除する。冪等。
+  /// 再ログインが要る時は statusCode が 401 の [FunctionsCallException] を投げ、何も消さない。
+  Future<void> deleteAccount() async {
+    // GenKit の Functions は入力が null だと INTERNAL を返すため、空の Map を渡す。
+    final result = await httpsCallable(
+      'deleteAccount',
+    ).call(<String, dynamic>{});
+    _throwIfNotOK(mapToJSON(result.data));
   }
 
   /// レシート画像をFirebase Storageにアップロードし、ダウンロードURLを返す。

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -10,6 +11,7 @@ import 'package:shoppinglist/components/loading/loading.dart';
 import 'package:shoppinglist/features/resolver/auth.dart';
 import 'package:shoppinglist/l10n/l10n.dart';
 
+import 'package:shoppinglist/utils/functions/firebase_function.dart';
 import 'package:shoppinglist/utils/logger/analytics.dart';
 import 'package:shoppinglist/utils/logger/error.dart';
 import 'package:riverpod_annotation/experimental/scope.dart';
@@ -98,15 +100,18 @@ class DeleteUserButton extends HookConsumerWidget {
     required bool isGoogleLinked,
   }) async {
     try {
-      await FirebaseAuth.instance.currentUser?.delete();
+      await deleteAccountAndSignOut(
+        firebaseFunctions: functions,
+        firebaseAuth: FirebaseAuth.instance,
+      );
       if (context.mounted) {
         showDialog(
           context: context,
           builder: (context) => const _CompletedDialog(),
         );
       }
-    } on FirebaseAuthException catch (error, stackTrace) {
-      if (error.code == 'requires-recent-login') {
+    } on FunctionsCallException catch (error, stackTrace) {
+      if (error.statusCode == 401) {
         if (!context.mounted) {
           return;
         }
@@ -178,7 +183,7 @@ class DeleteUserButton extends HookConsumerWidget {
 }
 
 /// アカウント削除完了アラート。
-/// `FirebaseAuth.instance.currentUser?.delete()` 後に debug/release/profile
+/// [deleteAccountAndSignOut] の後に debug/release/profile
 /// すべてのビルドで表示し、「終了する」タップで `exit(0)` する。
 /// サインアウト完了フロー（page.dart の `_SignOutCompletedDialog`）と異なり、
 /// debug 時にダイアログを抑制する分岐を設けていないが、これは想定内の差分
@@ -233,6 +238,18 @@ class _CompletedDialog extends StatelessWidget {
       ),
     );
   }
+}
+
+/// サーバーでアカウントを削除してから、端末のサインインの状態を消す。
+/// サーバーでの削除は端末のサインインの状態を変えないため、サインアウトしないと、ID トークンの期限が
+/// 切れるまで、次の起動で消したはずの users の文書が作り直される。
+/// 削除に失敗した時は、やり直せるようにサインインしたまま例外を投げる。
+Future<void> deleteAccountAndSignOut({
+  required FirebaseFunctions firebaseFunctions,
+  required FirebaseAuth firebaseAuth,
+}) async {
+  await firebaseFunctions.deleteAccount();
+  await firebaseAuth.signOut();
 }
 
 Future<void> appleReauthentification() async {
