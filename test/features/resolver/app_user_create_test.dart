@@ -106,6 +106,7 @@ class _FakeFirebaseAuth extends Fake implements FirebaseAuth {
 
 /// 端末に残るサインインの情報を持つユーザー。[reloadError] があれば reload() が失敗する。
 class _FakeUser extends Fake implements User {
+  // uid の既定値は、_FakeUserDatabase の userID と同じ人にするため。
   _FakeUser({this.uid = 'user-1', this.reloadError, this.onReload});
 
   @override
@@ -139,12 +140,21 @@ class _FakeUser extends Fake implements User {
   }
 }
 
-/// アプリを背面にしてから前面に戻す。
-Future<void> _returnToForeground({required WidgetTester tester}) async {
+/// 前面にあるアプリを背面にする。
+Future<void> _moveToBackground({required WidgetTester tester}) async {
   for (final state in [
     AppLifecycleState.inactive,
     AppLifecycleState.hidden,
     AppLifecycleState.paused,
+  ]) {
+    tester.binding.handleAppLifecycleStateChanged(state);
+    await tester.pump();
+  }
+}
+
+/// 背面にあるアプリを前面に戻す。
+Future<void> _returnToForeground({required WidgetTester tester}) async {
+  for (final state in [
     AppLifecycleState.hidden,
     AppLifecycleState.inactive,
     AppLifecycleState.resumed,
@@ -308,6 +318,8 @@ void main() {
 
       // 削除が終わった後に、アプリを背面から前面に戻す。
       firebaseUser.reloadError = FirebaseAuthException(code: 'user-not-found');
+      await _moveToBackground(tester: tester);
+      expect(firebaseAuth.signOutCount, 0);
       await _returnToForeground(tester: tester);
 
       expect(firebaseAuth.signOutCount, 1);
@@ -339,6 +351,7 @@ void main() {
           appUser == null ? findsNothing : findsOneWidget,
         );
 
+        await _moveToBackground(tester: tester);
         await _returnToForeground(tester: tester);
 
         expect(firebaseUser.reloadCount, 0);

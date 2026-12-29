@@ -67,10 +67,10 @@ class AppUserCreate {
     try {
       await firebaseUser.reload();
     } on FirebaseAuthException catch (e) {
-      // アカウントを削除した後に Auth が返すコード。
-      // user-not-found: https://firebase.google.com/docs/auth/ios/errors
-      // user-not-found (Android の ERROR_USER_NOT_FOUND): https://firebase.google.com/docs/reference/android/com/google/firebase/auth/FirebaseAuthInvalidUserException
-      // user-token-expired: https://firebase.google.com/docs/reference/node/firebase.auth.Error
+      // アカウントを削除した後に Auth が返すコード。user-token-expired は、削除でリフレッシュトークンが失効した時に返りうる。
+      // iOS: https://firebase.google.com/docs/auth/ios/errors
+      // Android: https://firebase.google.com/docs/reference/android/com/google/firebase/auth/FirebaseAuthInvalidUserException
+      // 削除でリフレッシュトークンが失効すること: https://firebase.google.com/docs/auth/admin/manage-sessions
       if (e.code == 'user-not-found' || e.code == 'user-token-expired') {
         if (firebaseAuth.currentUser?.uid == firebaseUser.uid) {
           await firebaseAuth.signOut();
