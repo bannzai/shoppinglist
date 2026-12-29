@@ -242,7 +242,7 @@ debug ビルドで「サインアウト」確定後、終了アラートは表�
 
 ## 7. アカウント削除
 
-- [ ] **確認ダイアログを経てアカウントを削除する**: 「アカウントを削除する」タップで「ユーザー情報を削除します」確認ダイアログが開き、「削除する」で Functions の `deleteAccount` を実行し、`users/{userID}` とその下の文書・所属グループの本人の `userProfiles` の文書・Firebase Authentication のユーザーを消してサインアウトする。成功で「アカウントを削除しました」完了ダイアログ→「終了する」で `exit(0)`（debug/release 問わず）
+- [ ] **確認ダイアログを経てアカウントを削除する**: 「アカウントを削除する」タップで「ユーザー情報を削除します」確認ダイアログが開き、「削除する」で Functions の `deleteAccount` を実行し、`users/{userID}` とその下の文書・所属グループの本人の `userProfiles` の文書・Firebase Authentication のユーザーを消し、所属グループの `memberUserIDs` から本人を外してサインアウトする。成功で「アカウントを削除しました」完了ダイアログ→「終了する」で `exit(0)`（debug/release 問わず）
 - [ ] **再認証が必要な場合は再ログインを促す**: 最後のサインインから 5 分を過ぎて `deleteAccount` が statusCode 401 を返す場合は「再ログインしてください」ダイアログを表示し、Apple / Google で再認証後に削除を再実行する
   - ⏭️ スキップ: 再認証は Apple / Google と連携したアカウントにだけ求め、QA で使用する匿名サインインでは求めないため未実行。連携したアカウントでサインインし、5 分待ってから削除すると確かめられる
 
@@ -250,7 +250,7 @@ debug ビルドで「サインアウト」確定後、終了アラートは表�
 <details>
 <summary>動作確認エビデンス</summary>
 
-### **確認ダイアログを経てアカウントを削除する**: 「アカウントを削除する」タップで「ユーザー情報を削除します」確認ダイアログが開き、「削除する」で Functions の `deleteAccount` を実行し、`users/{userID}` とその下の文書・所属グループの本人の `userProfiles` の文書・Firebase Authentication のユーザーを消してサインアウトする。成功で「アカウントを削除しました」完了ダイアログ→「終了する」で `exit(0)`（debug/release 問わず）
+### **確認ダイアログを経てアカウントを削除する**: 「アカウントを削除する」タップで「ユーザー情報を削除します」確認ダイアログが開き、「削除する」で Functions の `deleteAccount` を実行し、`users/{userID}` とその下の文書・所属グループの本人の `userProfiles` の文書・Firebase Authentication のユーザーを消し、所属グループの `memberUserIDs` から本人を外してサインアウトする。成功で「アカウントを削除しました」完了ダイアログ→「終了する」で `exit(0)`（debug/release 問わず）
 
 <details><summary>動作確認スクショ</summary>
 

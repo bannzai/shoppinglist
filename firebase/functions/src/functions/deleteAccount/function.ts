@@ -1,4 +1,5 @@
 import admin from "firebase-admin";
+import { FieldValue } from "firebase-admin/firestore";
 import { logger } from "firebase-functions";
 import { onCallGenkit } from "firebase-functions/https";
 import * as z from "zod";
@@ -53,11 +54,38 @@ async function deleteAuthUser({ userID }: { userID: string }): Promise<void> {
 }
 
 /**
+ * グループのメンバーの一覧から本人を外し、本人の表示名の文書を消す。
+ * 所属するグループはメンバーの一覧から探すため、片方だけが済むと、やり直しの時に表示名の文書を見つけられない。
+ * 両方を 1 つのトランザクションで書く。
+ */
+async function leaveGroup({
+  groupRef,
+  userID,
+}: {
+  groupRef: FirebaseFirestore.DocumentReference;
+  userID: string;
+}): Promise<void> {
+  await admin.firestore().runTransaction(async (transaction) => {
+    transaction.update(groupRef, {
+      memberUserIDs: FieldValue.arrayRemove(userID),
+      updatedDateTime: FieldValue.serverTimestamp(),
+      serverUpdatedDateTime: FieldValue.serverTimestamp(),
+    });
+    transaction.delete(
+      groupRef
+        .collection("userProfiles")
+        .doc(groupUserProfileDocumentID({ groupID: groupRef.id, userID })),
+    );
+  });
+}
+
+/**
  * 呼び出し元のアカウントと、本人の個人情報を持つ文書を削除するFunction。
  *
  * 消すのは、所属する全グループの本人の userProfiles の文書、users/{userID} の文書とその下のすべての
- * サブコレクション、Firebase Authentication のユーザー。グループの共有のデータ (買い物リスト・アイテム・
- * カテゴリ等) と groups の文書は、他のメンバーが使うため変えない。
+ * サブコレクション、Firebase Authentication のユーザー。所属する全グループの memberUserIDs からも本人を外す。
+ * グループの共有のデータ (買い物リスト・アイテム・カテゴリ等) と groups の文書は、他のメンバーが使うため消さない。
+ * 本人がオーナーのグループの ownerUserID も変えない。
  *
  * ## 検証用パラメータ例
  * ```json
@@ -101,12 +129,7 @@ const deleteAccountFlow = ai.defineFlow(
             .where("memberUserIDs", "array-contains", uid)
             .get()
         ).docs.map((groupDoc) =>
-          groupDoc.ref
-            .collection("userProfiles")
-            .doc(
-              groupUserProfileDocumentID({ groupID: groupDoc.id, userID: uid }),
-            )
-            .delete(),
+          leaveGroup({ groupRef: groupDoc.ref, userID: uid }),
         ),
       );
       await firestore.recursiveDelete(firestore.collection("users").doc(uid));

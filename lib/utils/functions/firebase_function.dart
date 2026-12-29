@@ -356,7 +356,7 @@ extension FirebaseFunctionsExt on FirebaseFunctions {
     _throwIfNotOK(response);
   }
 
-  /// サインイン中のアカウントと、本人の個人情報を持つ Firestore の文書を削除する。冪等。
+  /// サインイン中のアカウントと、本人の個人情報を持つ Firestore の文書を削除し、所属する全グループから外す。冪等。
   /// 再ログインが要る時は statusCode が 401 の [FunctionsCallException] を投げ、何も消さない。
   Future<void> deleteAccount() async {
     // GenKit の Functions は入力が null だと INTERNAL を返すため、空の Map を渡す。

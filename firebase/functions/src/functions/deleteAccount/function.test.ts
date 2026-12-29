@@ -1,6 +1,6 @@
 /** Firestore の全文書。キーは文書のパス。削除の後に何が残るかをパスの一覧で確かめる。 */
 let mockDocuments: Map<string, any>;
-/** 削除を失敗させる文書のパス。null なら失敗させない。 */
+/** 削除・更新を失敗させる文書のパス。null なら失敗させない。 */
 let mockFailingPath: string | null = null;
 const mockDeleteUser = jest.fn();
 const mockCurrentContext = jest.fn();
@@ -11,6 +11,18 @@ function mockDeleteDocument(path: string) {
     throw new Error("firestore down");
   }
   mockDocuments.delete(path);
+}
+
+/** パスの文書のメンバーの一覧から、arrayRemove で渡された ID を外す。 */
+function mockUpdateDocument(path: string, data: any) {
+  mockDocuments.set(path, {
+    memberUserIDs: mockDocuments
+      .get(path)
+      .memberUserIDs.filter(
+        (memberUserID: string) =>
+          memberUserID !== data.memberUserIDs.mockArrayRemove,
+      ),
+  });
 }
 
 /** パスの文書の参照。親の文書を消してもサブコレクションが残る Firestore の挙動に合わせる。 */
@@ -55,6 +67,20 @@ jest.mock("firebase-admin", () => ({
   default: {
     firestore: () => ({
       collection: mockCollectionReference,
+      // 書き込みのどれかが失敗する時は、どれも書かない
+      runTransaction: async (updateFunction: any) => {
+        const writes: { path: string; apply: () => void }[] = [];
+        await updateFunction({
+          update: ({ path }: any, data: any) =>
+            writes.push({ path, apply: () => mockUpdateDocument(path, data) }),
+          delete: ({ path }: any) =>
+            writes.push({ path, apply: () => mockDeleteDocument(path) }),
+        });
+        if (writes.some(({ path }) => path === mockFailingPath)) {
+          throw new Error("firestore down");
+        }
+        writes.forEach(({ apply }) => apply());
+      },
       recursiveDelete: async (reference: any) => {
         for (const path of [...mockDocuments.keys()]) {
           if (
@@ -67,6 +93,13 @@ jest.mock("firebase-admin", () => ({
       },
     }),
     auth: () => ({ deleteUser: mockDeleteUser }),
+  },
+}));
+
+jest.mock("firebase-admin/firestore", () => ({
+  FieldValue: {
+    arrayRemove: (value: string) => ({ mockArrayRemove: value }),
+    serverTimestamp: () => "server-timestamp",
   },
 }));
 
@@ -169,11 +202,38 @@ describe("deleteAccount", () => {
   test("正常系: 本人の文書・非公開の文書・全グループの表示名の文書と認証のユーザーが消え、他のメンバーの文書と共有のデータは残る", async () => {
     expect((await capturedFlowFn({})).result).toBe("OK");
     expect([...mockDocuments.keys()]).toEqual(remainingDocumentPaths);
+    expect(mockDeleteUser).toHaveBeenCalledWith("user-1");
+  });
+
+  test("正常系: 所属する全グループのメンバーの一覧から本人だけが外れ、所属していないグループは変わらない", async () => {
+    expect((await capturedFlowFn({})).result).toBe("OK");
     expect(mockDocuments.get("groups/group-1").memberUserIDs).toEqual([
-      "user-1",
       "user-2",
     ]);
-    expect(mockDeleteUser).toHaveBeenCalledWith("user-1");
+    expect(mockDocuments.get("groups/group-2").memberUserIDs).toEqual([]);
+    expect(mockDocuments.get("groups/group-3").memberUserIDs).toEqual([
+      "user-2",
+    ]);
+  });
+
+  test("異常系: グループのメンバーの一覧の更新で失敗すると認証のユーザーと表示名の文書を残し、実行し直すと完了する", async () => {
+    mockFailingPath = "groups/group-1";
+
+    expect((await capturedFlowFn({})).result).toBe("NG");
+    expect(
+      mockDocuments.has(
+        "groups/group-1/userProfiles/GroupUserProfile_groups_group-1_users_user-1",
+      ),
+    ).toBe(true);
+    expect(mockDeleteUser).not.toHaveBeenCalled();
+
+    mockFailingPath = null;
+
+    expect((await capturedFlowFn({})).result).toBe("OK");
+    expect([...mockDocuments.keys()]).toEqual(remainingDocumentPaths);
+    expect(mockDocuments.get("groups/group-1").memberUserIDs).toEqual([
+      "user-2",
+    ]);
   });
 
   test("正常系: どのグループにも所属していなくても本人の文書が消える", async () => {
