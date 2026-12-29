@@ -1,9 +1,20 @@
 // firebase-admin のモック
 const mockSet = jest.fn();
-const mockDoc = jest.fn(() => ({ set: mockSet }));
+const mockDoc = jest.fn((id: string) => ({
+  id,
+  set: (data: unknown, options: unknown) => mockSet(data, options),
+}));
 const mockCollection = jest.fn(() => ({ doc: mockDoc }));
+/** users/user-1 の文書があるか。false はアカウントを削除した後を表す。 */
+let mockUserExists = true;
 const mockFirestoreInstance = {
   collection: mockCollection,
+  runTransaction: async (updateFunction: any) =>
+    updateFunction({
+      get: async ({ id }: any) => ({ exists: id === "user-1" && mockUserExists }),
+      set: (_reference: unknown, data: unknown, options: unknown) =>
+        mockSet(data, options),
+    }),
 };
 
 jest.mock("firebase-admin", () => ({
@@ -56,6 +67,7 @@ const mockFetch = jest.fn();
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockUserExists = true;
   (global as any).fetch = mockFetch;
 });
 
@@ -123,6 +135,20 @@ describe("syncPremiumEntitlement", () => {
 
     expect(result.result).toBe("NG");
     expect(result.error.message).toBe("RevenueCat APIエラー: 500");
+    expect(mockSet).not.toHaveBeenCalled();
+  });
+
+  test("異常系: アカウントを削除して本人の文書が無い時は写しを作らず NG を返す", async () => {
+    mockUserExists = false;
+    mockCurrentContext.mockReturnValue({ auth: { uid: "user-1" } });
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ subscriber: { entitlements: {} } }),
+    });
+
+    const result = await capturedFlowFn({});
+
+    expect(result.result).toBe("NG");
     expect(mockSet).not.toHaveBeenCalled();
   });
 

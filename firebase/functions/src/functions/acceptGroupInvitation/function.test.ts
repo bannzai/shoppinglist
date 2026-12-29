@@ -35,6 +35,13 @@ jest.mock("firebase-admin/firestore", () => ({
   },
 }));
 
+/** 参加する人の users/{userID} の文書があるか。false はアカウントを削除した後を表す。 */
+let mockUserExists = true;
+/** users コレクションの参照。 */
+const mockUsersCollection = {
+  doc: () => ({ get: async () => ({ exists: mockUserExists }) }),
+};
+
 // genkit のモック
 const mockCurrentContext = jest.fn();
 let capturedFlowFn: (input: { invitationCode: string }) => Promise<any>;
@@ -71,6 +78,7 @@ require("./function");
 describe("acceptGroupInvitation", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUserExists = true;
     mockRunTransaction.mockImplementation(async (fn: any) => {
       const mockTransaction = {
         update: jest.fn(),
@@ -139,6 +147,9 @@ describe("acceptGroupInvitation", () => {
           })),
         };
       }
+      if (path === "users") {
+        return mockUsersCollection;
+      }
       return {};
     });
 
@@ -147,6 +158,85 @@ describe("acceptGroupInvitation", () => {
     expect(result.result).toBe("OK");
     expect(result.data.groupID).toBe("group-1");
     expect(mockRunTransaction).toHaveBeenCalled();
+  });
+
+  test("異常系: アカウントを削除して本人の文書が無い人は、グループのメンバーに加わらない", async () => {
+    mockUserExists = false;
+    mockCurrentContext.mockReturnValue({ auth: { uid: "new-user" } });
+    mockGetUser.mockResolvedValue({ displayName: "New User" });
+
+    const mockInvitationRef = {
+      update: jest.fn(),
+      get: jest.fn().mockResolvedValue({
+        data: () => ({ status: "pending", inviterUserID: "user-1" }),
+      }),
+    };
+    const mockInvitationDoc = {
+      ref: mockInvitationRef,
+      data: () => ({
+        groupID: "group-1",
+        inviterUserID: "user-1",
+        invitationCode: "ABCD3456",
+        status: "pending",
+        expiresDateTime: {
+          toDate: () => new Date(Date.now() + 86400000),
+        },
+      }),
+    };
+
+    const mockGroupRef = {
+      update: jest.fn(),
+      collection: jest.fn().mockReturnValue({
+        doc: jest.fn().mockReturnValue({ id: "group_userProfile_new-user" }),
+      }),
+    };
+    const mockGroupDoc = {
+      exists: true,
+      ref: mockGroupRef,
+      data: () => ({ memberUserIDs: ["user-1"] }),
+    };
+
+    mockCollection.mockImplementation((path: string) => {
+      if (path === "groupInvitations") {
+        return {
+          where: jest.fn().mockReturnValue({
+            where: jest.fn().mockReturnValue({
+              limit: jest.fn().mockReturnValue({
+                get: jest.fn().mockResolvedValue({
+                  empty: false,
+                  docs: [mockInvitationDoc],
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+      if (path === "groups") {
+        return {
+          doc: jest.fn(() => ({
+            get: jest.fn().mockResolvedValue(mockGroupDoc),
+            collection: mockGroupRef.collection,
+          })),
+        };
+      }
+      if (path === "users") {
+        return mockUsersCollection;
+      }
+      return {};
+    });
+
+    const mockTransaction = {
+      update: jest.fn(),
+      get: jest.fn((ref: any) => ref.get()),
+      set: jest.fn(),
+    };
+    mockRunTransaction.mockImplementation(async (fn: any) => fn(mockTransaction));
+
+    const result = await capturedFlowFn({ invitationCode: "ABCD3456" });
+
+    expect(result.result).toBe("NG");
+    expect(mockTransaction.update).not.toHaveBeenCalled();
+    expect(mockTransaction.set).not.toHaveBeenCalled();
   });
 
   test("異常系: 無効な招待コードでエラーになる", async () => {

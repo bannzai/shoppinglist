@@ -1,6 +1,5 @@
 // ignore: implementation_imports
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:shoppinglist/utils/firestore/firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -17,14 +16,17 @@ import 'package:riverpod_annotation/experimental/scope.dart';
 class AppUserCreate {
   final UserDatabase userDatabase;
 
-  AppUserCreate({required this.userDatabase});
+  /// 認証のユーザーが既に無い時にサインアウトする Auth。
+  final FirebaseAuth firebaseAuth;
+
+  AppUserCreate({required this.userDatabase, required this.firebaseAuth});
 
   Future<void> call({required User firebaseUser}) async {
     final document = await userDatabase.userReference().get();
     if (document.exists) {
       return;
     }
-    final batch = firestore.batch();
+    final batch = userDatabase.userReference().firestore.batch();
     batch.set(
       userDatabase.userReference(),
       AppUser(
@@ -68,6 +70,7 @@ class AppUserCreateResolver extends HookConsumerWidget {
     final optionalAppUser = ref.watch(optionalAppUserProvider);
     final appUserCreate = AppUserCreate(
       userDatabase: ref.watch(userDatabaseProvider),
+      firebaseAuth: FirebaseAuth.instance,
     );
     final userDeveloperTokenSync = ref.watch(userDeveloperTokenSyncProvider);
 

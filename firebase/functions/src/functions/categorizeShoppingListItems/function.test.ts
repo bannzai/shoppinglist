@@ -94,6 +94,7 @@ function setupFirestoreMocks(aiUsageRef: any) {
     if (path === "users") {
       return {
         doc: jest.fn(() => ({
+          isUserReference: true,
           collection: jest.fn(() => ({
             doc: jest.fn(() => aiUsageRef),
           })),
@@ -107,12 +108,14 @@ function setupFirestoreMocks(aiUsageRef: any) {
 /** トランザクションモックを設定するヘルパー。 */
 function setupTransactionMock(
   aiUsageRef: any,
-  aiUsageData: { exists: boolean; data: any }
+  aiUsageData: { exists: boolean; data: any },
+  userExists = true
 ) {
-  const txGet = jest.fn().mockResolvedValue({
-    exists: aiUsageData.exists,
-    data: () => aiUsageData.data,
-  });
+  const txGet = jest.fn(async (reference: any) =>
+    reference.isUserReference
+      ? { exists: userExists }
+      : { exists: aiUsageData.exists, data: () => aiUsageData.data }
+  );
   const txUpdate = jest.fn();
   const txSet = jest.fn();
   mockRunTransaction.mockImplementation(async (handler: any) =>
@@ -221,6 +224,25 @@ describe("categorizeShoppingListItems", () => {
     expect(result.data.categorizedItems).toEqual([
       { name: "にんじん", categoryName: "野菜" },
     ]);
+  });
+
+  test("アカウントを削除して本人の文書が無い時は利用回数の文書を作らず、AI も呼ばない", async () => {
+    mockCurrentContext.mockReturnValue({ auth: { uid: "user-1" } });
+    const { txUpdate, txSet } = setupTransactionMock(
+      { id: "aiUsageRef" },
+      { exists: false, data: undefined },
+      false
+    );
+
+    const result = await capturedFlowFn({
+      itemNames: ["牛乳"],
+      existingCategoryNames: [],
+    });
+
+    expect(result.result).toBe("NG");
+    expect(txSet).not.toHaveBeenCalled();
+    expect(txUpdate).not.toHaveBeenCalled();
+    expect(mockGenerate).not.toHaveBeenCalled();
   });
 
   test("未認証なら NG を返し generate を呼ばない", async () => {
