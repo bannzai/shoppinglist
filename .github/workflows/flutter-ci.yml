@@ -55,3 +55,25 @@ jobs:
         flutter-version: '3.47.8'
     - run: flutter pub get
     - run: flutter test
+
+  android-test:
+    runs-on: ubuntu-latest
+    if: ${{ !contains(github.event.pull_request.title, '[Skip CI]') }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - run: make secret
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: '21'
+        cache: gradle
+    - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+      with:
+        channel: stable
+        flutter-version: '3.47.8'
+    - run: flutter pub get
+    # gradlew と local.properties は git 管理外で、Flutter が書き出す
+    - run: flutter build apk --config-only --debug
+    # この job には Firebase の Secrets を渡しておらず google-services.json が空のため、それを読むタスクを外す
+    - run: ./gradlew :app:testDebugUnitTest -x processDebugGoogleServices
+      working-directory: android
