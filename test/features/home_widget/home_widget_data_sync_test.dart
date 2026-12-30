@@ -235,6 +235,97 @@ void main() {
       );
       expect(calls.any((c) => c.method == 'updateWidget'), isTrue);
     });
+
+    test('入力用の空行だけを除き、元の並びのまま保存する', () async {
+      await HomeWidgetDataSync.syncCurrentShoppingListItems(
+        groupID: 'group-1',
+        shoppingListID: 'list-1',
+        shoppingListName: 'リスト',
+        items: [
+          for (final (index, message)
+              in ['', '牛乳', ' \u3000\n\t', ' パン ', ' '].indexed)
+            GroupShoppingListItem(
+              id: 'item-$index',
+              groupID: 'group-1',
+              shoppingListID: 'list-1',
+              userID: 'user-1',
+              message: message,
+              order: index,
+              status: GroupShoppingListItemStatus.checked,
+              description: null,
+              color: null,
+              imageURL: null,
+              checkedByUserID: null,
+              lastEditedByUserID: null,
+            ),
+        ],
+      );
+
+      expect(
+        (jsonDecode(
+                  calls
+                          .singleWhere(
+                            (c) =>
+                                c.method == 'saveWidgetData' &&
+                                c.arguments['id'] ==
+                                    'widget_items_group-1_list-1',
+                          )
+                          .arguments['data']
+                      as String,
+                )
+                as List<dynamic>)
+            .map((item) => item['message']),
+        ['牛乳', ' パン '],
+      );
+    });
+
+    test('空行だけのリストは、前の内容を残さず空の配列を保存する', () async {
+      await HomeWidgetDataSync.syncCurrentShoppingListItems(
+        groupID: 'group-1',
+        shoppingListID: 'list-1',
+        shoppingListName: 'リスト',
+        items: [
+          GroupShoppingListItem(
+            id: 'item-0',
+            groupID: 'group-1',
+            shoppingListID: 'list-1',
+            userID: 'user-1',
+            message: '',
+            order: 0,
+            status: GroupShoppingListItemStatus.unchecked,
+            description: null,
+            color: null,
+            imageURL: null,
+            checkedByUserID: null,
+            lastEditedByUserID: null,
+          ),
+        ],
+      );
+
+      expect(
+        calls
+            .singleWhere(
+              (c) =>
+                  c.method == 'saveWidgetData' &&
+                  c.arguments['id'] == 'widget_items_group-1_list-1',
+            )
+            .arguments['data'],
+        '[]',
+      );
+    });
+  });
+
+  group('updateWidget (Android の更新先)', () {
+    test('applicationId に依らない、クラスの完全な名前を渡す', () async {
+      await HomeWidgetDataSync.updateWidget();
+
+      expect(
+        calls
+            .singleWhere((c) => c.method == 'updateWidget')
+            .arguments['qualifiedAndroidName'],
+        'com.bannzai.shoppinglist.ShoppingListWidgetProvider',
+      );
+    });
   });
 
   // Issue #475 Root Cause 2: iOS では updateWidget が AppDelegate の
