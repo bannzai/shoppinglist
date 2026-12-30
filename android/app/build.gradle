@@ -65,6 +65,12 @@ android {
         unitTests {
             // Robolectric がウィジェットのレイアウトと manifest を読むために要る
             includeAndroidResources = true
+            all {
+                testLogging {
+                    // 既定の short では例外のメッセージが出ず、CI のログから失敗の原因を読めない
+                    exceptionFormat = "full"
+                }
+            }
         }
     }
 
