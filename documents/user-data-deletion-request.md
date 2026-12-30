@@ -1,6 +1,6 @@
 # 連絡を受けて、外部のサービスから利用者 1 人分のデータを削除する手順
 
-`docs/AccountDeletion.md` と `docs/PrivacyPolicy.md` は、連絡による削除を受け付けると利用者に約束している。その約束のうち、Slack・Google Analytics・Firebase Crashlytics・RevenueCat に送信済みの情報を削除する手順と、できない範囲を書く。
+`docs/AccountDeletion.md` と `docs/PrivacyPolicy.md` は、連絡による削除を受け付けると利用者に約束している。その約束のうち、Slack・Google Analytics・Firebase Crashlytics・RevenueCat に送信済みの情報を削除する手順と、できない範囲を書く。アプリのデータベース (Firestore) と写真 (Storage) の削除は、この手順書の範囲に含めない。
 
 各サービスの仕様は 2026-12-31 に公式の文書を読んで確かめた。**実際の利用者のデータで削除を実行したことは無い。** 「未確認」と書いた点は、公式の文書に記載が見つからなかったか、試していない。
 
@@ -22,13 +22,21 @@
 | 連絡の状況 | 特定の方法 |
 | --- | --- |
 | アプリの「お問い合わせ」から届いた | `inquiries` の文書と Slack の通知に、ユーザー ID とお問い合わせの ID が入っている (`firebase/functions/src/functions/submitInquiry/function.ts`)。ゲストもこの方法で特定できる |
-| アカウントの削除の前に、メールで届いた | Firebase Authentication のユーザーをメールアドレスで探す。ゲストはメールアドレスを持たないため、アプリの「お問い合わせ」から送ってもらう |
-| アカウントの削除の後に、メールで届いた | 同じメールアドレスの `inquiries` の文書があれば、その `userID` を使う。バージョン 1.0 のアプリで削除した人は `users/{userID}/privates` の文書が残っているため、その `email` でも探せる |
+| アカウントの削除の前に、メールで届いた | Firebase Authentication のユーザーをメールアドレスで探す。見つからない時 (ゲスト、登録と違うアドレスからの連絡、Apple の「メールを非公開」) は、アプリの「お問い合わせ」から送ってもらう |
+| アカウントの削除の後に、メールで届いた | 同じメールアドレスの `inquiries` の文書があれば、その `userID` を使う。バージョン 1.0 のアプリで削除した人と、削除の後に別の端末から情報が再び保存された人は、`users/{userID}/privates` の文書が残っているため、その `email` でも探せる。`firebase/firestore.indexes.json` に `privates` を横断して検索する索引は無いため、全件を読んで `email` を比べる |
 | 上のどれでも見つからず、有料プランを購入していた | ストアの注文の番号を聞き、RevenueCat で探す。RevenueCat は App User ID・Transaction ID・Email Attribute・Order ID (iOS のみ。In-App Purchase Key の設定が要る) の完全一致で顧客を探せる ( https://www.revenuecat.com/docs/dashboard-and-metrics/customer-lists )。本番のプロジェクトにこの設定があるかは未確認 |
 
-どの方法でも見つからない時は、ユーザー ID が分からないため 4 つのサービスのどれからも削除できない。その旨を返信する。
+アカウントが残っておらず、どの方法でも見つからない時は、ユーザー ID が分からないため 4 つのサービスのどれからも削除できない。その旨を返信する。
 
 `inquiries` の `email` は利用者が入力した値で、本人のものかを確かめていない。連絡元のメールアドレスと一致することと、本人からの請求であることを確かめてから削除する。
+
+### 同じ人の別のユーザー ID を探す
+
+1 人が複数のユーザー ID を持つことがある。ゲストで使った後に使用済みの Apple / Google アカウントへサインインし直すと、ユーザー ID が変わる (`lib/features/settings/components/account_link_section.dart`)。前のユーザー ID で送った情報は、4 つのサービスに残る。
+
+- 同じメールアドレスの `inquiries` を全件見て、別の `userID` が無いかを確かめる
+- 受け付けの返信で、ゲストで使ったことと、アカウントを作り直したことがあるかを聞く
+- 見つかったユーザー ID ごとに、下の「サービスごとの手順」を行う。あったはずなのに特定できない分は、削除できないことを返信する
 
 ### お問い合わせの見落としを防ぐ
 
@@ -51,9 +59,9 @@
 本人が送ったお問い合わせの通知と、そのスレッドに添付した `inquiry_snapshot_<お問い合わせの ID>.json` を削除する。ほかの人の添付に本人の情報が入っていれば、それも削除する。どちらも、お問い合わせの Bot が投稿したもの。
 
 - 本人が送ったものの探し方: `inquiries` をユーザー ID で検索して全件の ID を出し、お問い合わせのチャンネルをその ID で検索する。続けて、チャンネルをユーザー ID でも検索する。通知は Firestore への保存より先に送るため、保存に失敗したお問い合わせは Slack にだけ残る。担当者がスレッドに返信やメモを書いていれば、それも消す
-- ほかの人が送ったものの探し方: 添付の写しには、送った人が入っているグループの全員の表示名とユーザー ID が入る (`firebase/functions/src/entity/snapshot.ts`)。`inquiries` の全件を読み、`snapshotJson` に請求した人のユーザー ID を含むものを選ぶ (`snapshotJson` は JSON を 1 つの文字列にしたもので、ユーザー ID との完全一致の条件では選べない)。該当するお問い合わせは、添付のファイルだけを消し、ほかの人の通知の本文は残す。チャンネルの添付のうち、ファイル名の ID が `inquiries` に無いものは、ファイルを開いてユーザー ID を含むかを確かめる
+- ほかの人が送ったものの探し方: 添付の写しには、送った人が入っているグループの全員の表示名とユーザー ID が入る (`firebase/functions/src/entity/snapshot.ts`)。`inquiries` の全件を読み、`snapshotJson` に請求した人のユーザー ID を含むものを選ぶ (`snapshotJson` は JSON を 1 つの文字列にしたもので、ユーザー ID との完全一致の条件では選べない)。該当するお問い合わせは、添付のファイルだけを消し (同じ写しは Firestore の `snapshotJson` にも残る)、ほかの人の通知の本文は残す。チャンネルの添付のうち、ファイル名の ID が `inquiries` に無いものは、ファイルを開いてユーザー ID を含むかを確かめる
 - 画面で消す: ワークスペースのオーナーと管理者は、チャンネル内のメンバーのメッセージを削除できる。削除したメッセージは復元できない ( https://slack.com/help/articles/202395258-Edit-or-delete-messages )。Bot の投稿にも当てはまるかは、この文書に記載が無く未確認
-- API で消す: `chat.delete` は、Bot token では「その Bot が投稿したメッセージ」だけを削除できる。スコープは `chat:write` ( https://docs.slack.dev/reference/methods/chat.delete )。ファイルは `files.delete` で削除する。スコープは `files:write` ( https://docs.slack.dev/reference/methods/files.delete )。どちらのスコープも、今の投稿と添付が使っているもの (`firebase/functions/src/functions/utils/slack.ts`)。通知の `ts` とファイルの ID は保存していないため、Slack の画面のリンクから取る
+- API で消す: `chat.delete` は、Bot token では「その Bot が投稿したメッセージ」だけを削除できる。スコープは `chat:write` ( https://docs.slack.dev/reference/methods/chat.delete )。ファイルは `files.delete` で削除する。スコープは `files:write` ( https://docs.slack.dev/reference/methods/files.delete )。Bot が投稿したファイルを Bot token で消せるかは、この文書に明記が無く未確認。どちらのスコープも、今の投稿と添付が使っているもの (`firebase/functions/src/functions/utils/slack.ts`)。通知の `ts` とファイルの ID は保存していないため、Slack の画面のリンクから取る
 - 親のメッセージを消すと、スレッドの返信とファイルも消えるかは未確認。通知とファイルを別々に消し、両方が消えたことを見て確かめる
 - フリープランでは、メッセージとファイルは 90 日か 1 年の設定した期間で削除される ( https://slack.com/help/articles/203457187-Customize-data-retention-in-Slack )。使っているワークスペースのプランと設定、表示されなくなった古い通知を手で消せるかは未確認
 
