@@ -74,4 +74,56 @@ class WidgetFirestoreTests: XCTestCase {
       firestoreDirectory.path
     )
   }
+
+  /// アイテムを並び順と逆の順に書き込む。オフラインでは書き込みの完了が返らないため待たない。
+  /// 完了を待たなくても、書き込みはすぐにローカルキャッシュの読み取りに反映される
+  private func writeItems(firestore: Firestore, collectionPath: String, statuses: [String]) {
+    for (order, status) in statuses.enumerated().reversed() {
+      firestore.collection(collectionPath).document("item-\(order)").setData([
+        "message": "品物\(order)", "status": status, "order": order,
+      ])
+    }
+  }
+
+  /// statuses のアイテムを持つリストを、ウィジェットのクエリでローカルキャッシュから読む
+  private func queriedItems(statuses: [String]) async throws -> [(id: String, status: String?)] {
+    let collectionPath = try XCTUnwrap(widgetItemsCollectionPath(groupID: "group", shoppingListID: "list"))
+    return try await withWidgetFirestore(
+      app: makeFirebaseApp(name: "widget-items-\(UUID().uuidString)")
+    ) { firestore -> Result<[(id: String, status: String?)], Error> in
+      do {
+        try await firestore.disableNetwork()
+        writeItems(firestore: firestore, collectionPath: collectionPath, statuses: statuses)
+        return .success(
+          try await widgetItemsQuery(firestore: firestore, collectionPath: collectionPath)
+            .getDocuments(source: .cache)
+            .documents.map { (id: $0.documentID, status: $0.data()["status"] as? String) }
+        )
+      } catch {
+        return .failure(error)
+      }
+    }.get()
+  }
+
+  /// 25 品のうち 5 品が完了済みのリストで、件数の元になるアイテムが 25 件とも読めること (アプリの画面の「5/25」と同じ)
+  func testItemsQueryReturnsAllItemsForCounts() async throws {
+    let items = try await queriedItems(
+      statuses: Array(repeating: "unchecked", count: 20) + Array(repeating: "checked", count: 5)
+    )
+    XCTAssertEqual(items.count, 25)
+    XCTAssertEqual(items.filter { $0.status == "checked" }.count, 5)
+  }
+
+  /// 先頭の 20 品がすべて完了済みでも、21 品目の買い残しが並び順の最後に読めること
+  func testItemsQueryReturnsUncheckedItemAfterTwentyCheckedItems() async throws {
+    let items = try await queriedItems(statuses: Array(repeating: "checked", count: 20) + ["unchecked"])
+    XCTAssertEqual(items.map(\.id), (0...20).map { "item-\($0)" })
+    XCTAssertEqual(items.filter { $0.status != "checked" }.map(\.id), ["item-20"])
+  }
+
+  /// アイテムの無いリストでは 1 件も返さないこと
+  func testItemsQueryReturnsNothingForEmptyList() async throws {
+    let items = try await queriedItems(statuses: [])
+    XCTAssertTrue(items.isEmpty)
+  }
 }
