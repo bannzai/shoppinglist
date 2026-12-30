@@ -35,16 +35,17 @@ class ApplyPendingWidgetToggles {
       unawaited(_write(pendingToggle: pendingToggle));
     }
     // 上の読み取りの後にウィジェットで押された分を消さないよう、読み直してから出した分だけを除く。
-    final remainingToggles =
+    // 空になっても null ではなく空の配列を保存する。home_widget 0.9.4 の iOS 側は null を UserDefaults に入れようとしてアプリごと落ちる。
+    await HomeWidget.saveWidgetData<String>(
+      _key,
+      jsonEncode(
         (await _load())
             .where(
               (toggle) =>
                   pendingToggles.none((applied) => mapEquals(applied, toggle)),
             )
-            .toList();
-    await HomeWidget.saveWidgetData<String>(
-      _key,
-      remainingToggles.isEmpty ? null : jsonEncode(remainingToggles),
+            .toList(),
+      ),
     );
     debugPrint('[ApplyPendingWidgetToggles] ${pendingToggles.length}件');
   }

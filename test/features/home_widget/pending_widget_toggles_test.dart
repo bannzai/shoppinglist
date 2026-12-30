@@ -128,7 +128,8 @@ void main() {
             case 'getWidgetData':
               return storage[id];
             case 'saveWidgetData':
-              storage[id] = call.arguments['data'];
+              // iOS の home_widget は null の保存でアプリごと落ちる
+              storage[id] = call.arguments['data']!;
               return true;
           }
           return null;
@@ -174,7 +175,7 @@ void main() {
       'updatedDateTime',
       'serverUpdatedDateTime',
     });
-    expect(storage[_key], isNull);
+    expect(storage[_key], '[]');
 
     await apply();
     expect(updates, hasLength(2), reason: '反映済みの切り替えを次の起動で書き直さない');
@@ -192,7 +193,7 @@ void main() {
       ('g1/l1/tea', 'checked'),
       ('g1/l1/rice', 'checked'),
     ]);
-    expect(storage[_key], isNull);
+    expect(storage[_key], '[]');
   });
 
   test('1 件の書き込みが失敗しても、残りを書き込み、失敗を記録する', () async {
@@ -215,7 +216,7 @@ void main() {
 
     expect(writtenStatuses().last, ('g1/l1/rice', 'checked'));
     expect(recordingErrorLogger.errors, [notFound]);
-    expect(storage[_key], isNull);
+    expect(storage[_key], '[]');
   });
 
   test('反映している間にウィジェットで押された切り替えは一覧に残す', () async {
