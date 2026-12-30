@@ -2,6 +2,12 @@
 let mockDocuments: Map<string, any>;
 /** 削除・更新を失敗させる文書のパス。null なら失敗させない。 */
 let mockFailingPath: string | null = null;
+/** 所属するグループを探した直後に 1 回だけ呼ぶ。別の端末の処理が削除の途中に確定することを表す。 */
+let mockAfterFirstGroupsQuery: (() => void) | null = null;
+/** users/user-1 の文書を消す直前に 1 回だけ呼ぶ。 */
+let mockBeforeUserDelete: (() => void) | null = null;
+/** recursiveDelete を始める時に残っている文書のパス。 */
+let mockPathsAtRecursiveDelete: string[] = [];
 const mockDeleteUser = jest.fn();
 const mockCurrentContext = jest.fn();
 
@@ -33,7 +39,13 @@ function mockDocumentReference(path: string): any {
     id: path.split("/").pop(),
     path,
     collection: (name: string) => mockCollectionReference(`${path}/${name}`),
-    delete: async () => mockDeleteDocument(path),
+    delete: async () => {
+      if (path === "users/user-1") {
+        mockBeforeUserDelete?.();
+        mockBeforeUserDelete = null;
+      }
+      mockDeleteDocument(path);
+    },
   };
 }
 
@@ -46,7 +58,7 @@ function mockCollectionReference(path: string): any {
         if (operator !== "array-contains") {
           throw new Error(`unsupported operator: ${operator}`);
         }
-        return {
+        const snapshot = {
           docs: [...mockDocuments.entries()]
             .filter(
               ([documentPath, documentData]) =>
@@ -59,6 +71,9 @@ function mockCollectionReference(path: string): any {
               ref: mockDocumentReference(documentPath),
             })),
         };
+        mockAfterFirstGroupsQuery?.();
+        mockAfterFirstGroupsQuery = null;
+        return snapshot;
       },
     }),
   };
@@ -87,6 +102,7 @@ jest.mock("firebase-admin", () => ({
         writes.forEach(({ apply }) => apply());
       },
       recursiveDelete: async (reference: any) => {
+        mockPathsAtRecursiveDelete = [...mockDocuments.keys()];
         for (const path of [...mockDocuments.keys()]) {
           if (
             path === reference.path ||
@@ -189,6 +205,9 @@ describe("deleteAccount", () => {
     jest.spyOn(Date, "now").mockReturnValue(nowSeconds * 1000);
     mockDeleteUser.mockReset().mockResolvedValue(undefined);
     mockFailingPath = null;
+    mockAfterFirstGroupsQuery = null;
+    mockBeforeUserDelete = null;
+    mockPathsAtRecursiveDelete = [];
     mockDocuments = new Map(
       [...personalDocumentPaths, ...remainingDocumentPaths].map((path) => [
         path,
@@ -241,6 +260,46 @@ describe("deleteAccount", () => {
     expect(mockDocuments.get("groups/group-1").memberUserIDs).toEqual([
       "user-2",
     ]);
+  });
+
+  test.each([
+    {
+      timing: "所属するグループを探した直後",
+      setJoin: (join: () => void) => {
+        mockAfterFirstGroupsQuery = join;
+      },
+    },
+    {
+      timing: "users の文書を消す直前",
+      setJoin: (join: () => void) => {
+        mockBeforeUserDelete = join;
+      },
+    },
+  ])(
+    "正常系: 削除の途中 ($timing) に別の端末から招待を受け入れても、本人はそのグループのメンバーの一覧にも表示名の文書にも残らない",
+    async ({ setJoin }) => {
+      setJoin(() => {
+        mockDocuments.set("groups/group-3", {
+          memberUserIDs: ["user-2", "user-1"],
+        });
+        mockDocuments.set(
+          "groups/group-3/userProfiles/GroupUserProfile_groups_group-3_users_user-1",
+          {},
+        );
+      });
+
+      expect((await capturedFlowFn({})).result).toBe("OK");
+      expect(mockDocuments.get("groups/group-3").memberUserIDs).toEqual([
+        "user-2",
+      ]);
+      expect([...mockDocuments.keys()]).toEqual(remainingDocumentPaths);
+    },
+  );
+
+  test("正常系: 他の処理が本人の文書の有無で書き込みを止められるよう、サブコレクションを探す前に users の文書を消す", async () => {
+    expect((await capturedFlowFn({})).result).toBe("OK");
+    expect(mockPathsAtRecursiveDelete).toContain("users/user-2");
+    expect(mockPathsAtRecursiveDelete).not.toContain("users/user-1");
   });
 
   test("正常系: どのグループにも所属していなくても本人の文書が消える", async () => {

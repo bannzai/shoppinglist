@@ -154,6 +154,7 @@ function setupFirestoreMocks(aiUsageRef: any, groupDoc?: any) {
     if (path === "users") {
       return {
         doc: jest.fn(() => ({
+          isUserReference: true,
           collection: jest.fn(() => ({
             doc: jest.fn(() => aiUsageRef),
           })),
@@ -264,9 +265,10 @@ describe("generateShoppingListItemsFromImage", () => {
     mockCurrentContext.mockReturnValue({ auth: { uid: "user-1" } });
 
     const aiUsageRef = { id: "aiUsageRef" };
-    const txGet = jest
-      .fn()
-      .mockResolvedValue({ exists: false, data: () => undefined });
+    const txGet = jest.fn(async (reference: any) => ({
+      exists: reference.isUserReference === true,
+      data: () => undefined,
+    }));
     const txUpdate = jest.fn();
     const txSet = jest.fn();
     mockRunTransaction.mockImplementation(async (handler: any) =>
@@ -318,6 +320,28 @@ describe("generateShoppingListItemsFromImage", () => {
 
     expect(result.result).toBe("OK");
     expect(result.data.shoppingListItems).toEqual([]);
+  });
+
+  test("異常系: アカウントを削除して本人の文書が無い時は利用回数の文書を作らず、AI も呼ばない", async () => {
+    mockCurrentContext.mockReturnValue({ auth: { uid: "user-1" } });
+    const txUpdate = jest.fn();
+    const txSet = jest.fn();
+    mockRunTransaction.mockImplementation(async (handler: any) =>
+      handler({
+        get: async () => ({ exists: false, data: () => undefined }),
+        update: txUpdate,
+        set: txSet,
+      })
+    );
+    setupFirestoreMocks({ id: "aiUsageRef" });
+
+    expect((await capturedFlowFn({
+      mimeType: "image/jpeg",
+      base64Image: "dGVzdA==",
+    })).result).toBe("NG");
+    expect(txSet).not.toHaveBeenCalled();
+    expect(txUpdate).not.toHaveBeenCalled();
+    expect(mockSendMessage).not.toHaveBeenCalled();
   });
 
   test("異常系: 未認証ユーザーがエラーになる", async () => {

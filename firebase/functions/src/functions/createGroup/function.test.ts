@@ -272,6 +272,31 @@ describe("createGroup", () => {
     expect(mockTransaction.set).not.toHaveBeenCalled();
   });
 
+  test("異常系: アカウントを削除して本人の文書が無い時は、グループも本人の文書も作らない", async () => {
+    mockCurrentContext.mockReturnValue({
+      auth: { uid: "user-1", token: {} },
+    });
+    const ownedGroupsQuery = { __kind: "ownedGroupsQuery" };
+    const mockTransaction = {
+      get: jest.fn(async (arg: unknown) =>
+        arg === ownedGroupsQuery
+          ? { size: 0 }
+          : { exists: false, data: () => undefined }
+      ),
+      set: jest.fn(),
+    };
+    mockCollection.mockImplementation((path: string) => ({
+      where: jest.fn(() => ownedGroupsQuery),
+      doc: jest.fn((id?: string) => ({ id: id ?? `${path}-new` })),
+    }));
+    mockFirestoreInstance.runTransaction = jest
+      .fn()
+      .mockImplementation(async (fn: any) => fn(mockTransaction));
+
+    expect((await capturedFlowFn(defaultInput)).result).toBe("NG");
+    expect(mockTransaction.set).not.toHaveBeenCalled();
+  });
+
   test("正常系: プレミアムユーザーは上限超過時でも作成できる", async () => {
     mockCurrentContext.mockReturnValue({
       auth: { uid: "user-1", token: {} },

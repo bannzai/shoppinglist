@@ -105,7 +105,7 @@ jobs:
       # 資格情報ファイル(gha-creds-*.json)は $GITHUB_WORKSPACE 直下に作られ、Functions の source(firebase/functions)の
       # 外なのでデプロイの成果物に含まれない(Issue #675)。ファイルは post step が削除する。
       - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           project_id: ${{ steps.resolve.outputs.project_id }}
           workload_identity_provider: projects/${{ steps.resolve.outputs.project_number }}/locations/global/workloadIdentityPools/github/providers/shoppinglist
