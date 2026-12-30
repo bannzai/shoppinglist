@@ -83,8 +83,11 @@ struct Provider: AppIntentTimelineProvider {
             shoppingListName = userDefaults?.string(forKey: "widget_current_shopping_list_name") ?? "買い物リスト"
         }
 
+        let fetchedItems = await fetchFirestoreItems(groupID: groupID, shoppingListID: shoppingListID)
         let content = widgetListContent(
-            firestoreItems: await fetchFirestoreItems(groupID: groupID, shoppingListID: shoppingListID),
+            firestoreItems: userDefaults.map {
+                itemsWithPendingToggles(items: fetchedItems, userDefaults: $0, groupID: groupID, shoppingListID: shoppingListID)
+            } ?? fetchedItems,
             cachedItems: loadItemsFromUserDefaults(groupID: groupID, shoppingListID: shoppingListID),
             showCheckedItems: showChecked
         )

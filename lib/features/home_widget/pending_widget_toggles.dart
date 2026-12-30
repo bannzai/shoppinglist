@@ -15,7 +15,7 @@ part 'pending_widget_toggles.g.dart';
 /// iOS のウィジェットが Firestore へ書き込めたことを確かめられなかったチェックの切り替えを、アプリから Firestore に反映する。
 class ApplyPendingWidgetToggles {
   /// 切り替えの一覧のキー。書くのは ios/ShoppingListWidget/WidgetPendingToggle.swift。Android のウィジェットは書かない。
-  static const _key = 'widget_pending_toggle';
+  static const _pendingTogglesKey = 'widget_pending_toggle';
 
   /// 反映した切り替えの id の配列のキー。書くのはこの class だけで、ウィジェットが読んで一覧から除く。
   static const _appliedToggleIDsKey = 'widget_applied_toggle_ids';
@@ -27,7 +27,8 @@ class ApplyPendingWidgetToggles {
 
   /// まだ反映していない切り替えをすべて書き込みに出し、反映したものとして記録する。切り替え後の状態を書くため、重ねて呼んでも結果は変わらない。
   ///
-  /// サーバーへの書き込みの完了は待たない。オフラインの間は完了せず、書き込みは Firestore の SDK が端末に保存して後で送るため。
+  /// サーバーへの書き込みの完了は待たない。オフラインの間は完了せず、書き込みは Firestore の SDK が端末に保存して後で送るため
+  /// ( iOS では既定で有効: https://firebase.google.com/docs/firestore/manage-data/enable-offline )。
   /// 完了まで記録を待つと、その間にアプリで変えたチェックを次の呼び出しが巻き戻す。
   Future<void> call() async {
     final widgetToggles = await _load();
@@ -54,7 +55,7 @@ class ApplyPendingWidgetToggles {
 
   /// 一覧を読む。以前の版が書いた 1 件だけの辞書は、いつ押されたか分からず今の状態を古い操作で上書きし得るため、空として扱う。
   Future<List<Map<String, dynamic>>> _load() async {
-    final json = await HomeWidget.getWidgetData<String>(_key);
+    final json = await HomeWidget.getWidgetData<String>(_pendingTogglesKey);
     if (json == null) {
       return [];
     }

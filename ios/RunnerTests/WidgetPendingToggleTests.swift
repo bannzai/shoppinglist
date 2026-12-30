@@ -48,9 +48,15 @@ class WidgetPendingToggleTests: XCTestCase {
     ])
   }
 
-  /// 重なって実行された切り替えも 1 件も失わない
+  /// 重なって実行された切り替えも、一覧とキャッシュのどちらからも 1 件も失わない
   func testConcurrentFailedTogglesAreKept() async throws {
     let userDefaults = makeUserDefaults()
+    userDefaults.set(
+      String(decoding: try JSONEncoder().encode((0..<50).map {
+        ShoppingListItemData(id: "item\($0)", message: "item", status: "unchecked", order: $0, color: nil)
+      }), as: UTF8.self),
+      forKey: "widget_items_g1_l1"
+    )
     await withTaskGroup(of: Void.self) { group in
       for index in 0..<50 {
         group.addTask {
@@ -61,6 +67,13 @@ class WidgetPendingToggleTests: XCTestCase {
     XCTAssertEqual(
       Set(try XCTUnwrap(pendingToggles(userDefaults: userDefaults)).compactMap { $0["itemID"] }),
       Set((0..<50).map { "item\($0)" })
+    )
+    XCTAssertEqual(
+      try JSONDecoder().decode(
+        [ShoppingListItemData].self,
+        from: Data(XCTUnwrap(userDefaults.string(forKey: "widget_items_g1_l1")).utf8)
+      ).filter(\.isChecked).count,
+      50
     )
   }
 
@@ -134,7 +147,8 @@ class WidgetPendingToggleTests: XCTestCase {
             return true
           }
         })
-        // 押した順を固定する。書き込みが重なる実装なら、この間に後の書き込みが先に終わる
+        // 押した順を固定する。書き込みが重なる実装なら、この間に後の書き込みが先に終わる。
+        // 記録は書き込みを挟まずに終わるため 200 ミリ秒あれば足りる。足りない時は下の XCTAssertEqual が落ちる
         try? await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertEqual(
           try? self.pendingToggles(userDefaults: userDefaults),
@@ -151,6 +165,60 @@ class WidgetPendingToggleTests: XCTestCase {
     XCTAssertNil(try pendingToggles(userDefaults: userDefaults))
   }
 
+  /// 前の書き込みを待つ間にアプリが反映した切り替えは書き込まない。書くと、その後にアプリで変えた状態を巻き戻す
+  func testToggleAppliedByAppWhileWaitingIsNotWritten() async throws {
+    let userDefaults = makeUserDefaults()
+    var laterToggle: Task<Void, Never>?
+    var isLaterToggleWritten = false
+    await toggleWidgetItem(
+      userDefaults: userDefaults,
+      groupID: "g1",
+      shoppingListID: "l1",
+      itemID: "tea",
+      currentStatus: "unchecked"
+    ) {
+      laterToggle = Task {
+        await toggleWidgetItem(
+          userDefaults: userDefaults,
+          groupID: "g1",
+          shoppingListID: "l1",
+          itemID: "tea",
+          currentStatus: "checked"
+        ) {
+          isLaterToggleWritten = true
+          return true
+        }
+      }
+      // 後の切り替えの記録は書き込みを挟まずに終わるため、1 秒あれば足りる。足りない時は下の XCTAssertEqual が落ちる
+      try? await Task.sleep(nanoseconds: 1_000_000_000)
+      XCTAssertEqual(try? self.pendingToggles(userDefaults: userDefaults), [self.record(itemID: "tea", currentStatus: "checked")])
+      if let laterToggleID = try? self.storedToggles(userDefaults: userDefaults)?.first?["id"] {
+        userDefaults.set("[\"\(laterToggleID)\"]", forKey: "widget_applied_toggle_ids")
+      }
+      return false
+    }
+    await laterToggle?.value
+    XCTAssertFalse(isLaterToggleWritten)
+  }
+
+  /// 同じ ID のアイテムでも、グループか買い物リストが違えば別の切り替えとして残す
+  func testTogglesOfOtherGroupsAndListsAreKept() async throws {
+    let userDefaults = makeUserDefaults()
+    for (groupID, shoppingListID) in [("g1", "l1"), ("g2", "l1"), ("g1", "l2")] {
+      await toggleWidgetItem(
+        userDefaults: userDefaults,
+        groupID: groupID,
+        shoppingListID: shoppingListID,
+        itemID: "tea",
+        currentStatus: "unchecked"
+      ) { false }
+    }
+    XCTAssertEqual(
+      try pendingToggles(userDefaults: userDefaults)?.map { "\($0["groupID"] ?? "")/\($0["shoppingListID"] ?? "")" },
+      ["g1/l1", "g2/l1", "g1/l2"]
+    )
+  }
+
   /// アプリが反映した切り替えは、次に押した時に一覧から除き、反映していない切り替えは残す
   func testTogglesAppliedByAppAreRemovedOnNextToggle() async throws {
     let userDefaults = makeUserDefaults()
@@ -163,6 +231,25 @@ class WidgetPendingToggleTests: XCTestCase {
       record(itemID: "rice", currentStatus: "unchecked"),
       record(itemID: "milk", currentStatus: "unchecked"),
     ])
+  }
+
+  /// Firestore から切り替える前の状態が返っても、書き込めていないチェックを重ねて出す。ほかのリストとアプリが反映済みの分は重ねない
+  func testPendingTogglesAreShownOverFetchedItems() async throws {
+    let userDefaults = makeUserDefaults()
+    let items = ["tea", "rice"].map {
+      ShoppingListItemData(id: $0, message: $0, status: "unchecked", order: 0, color: nil)
+    }
+    await toggle(userDefaults: userDefaults, itemID: "tea", currentStatus: "unchecked", succeeds: false)
+    /// リストに重ねた後の状態を並び順に返す
+    func statuses(shoppingListID: String) -> [String] {
+      itemsWithPendingToggles(items: items, userDefaults: userDefaults, groupID: "g1", shoppingListID: shoppingListID)
+        .map(\.status)
+    }
+    XCTAssertEqual(statuses(shoppingListID: "l1"), ["checked", "unchecked"])
+    XCTAssertEqual(statuses(shoppingListID: "l2"), ["unchecked", "unchecked"])
+    let appliedToggleID = try XCTUnwrap(storedToggles(userDefaults: userDefaults)?.first?["id"])
+    userDefaults.set("[\"\(appliedToggleID)\"]", forKey: "widget_applied_toggle_ids")
+    XCTAssertEqual(statuses(shoppingListID: "l1"), ["unchecked", "unchecked"])
   }
 
   /// 以前の版が書いた 1 件だけの辞書が残っていても、新しい切り替えを記録できる

@@ -2,7 +2,8 @@ import FirebaseCore
 import FirebaseFirestore
 import XCTest
 
-/// ウィジェット拡張の `withWidgetFirestore` が、同じプロセスで重なる呼び出しと LevelDB のロックで落ちないことのテスト
+/// ウィジェット拡張の `withWidgetFirestore` が、同じプロセスで重なる呼び出しと LevelDB のロックで落ちないことと、
+/// `updateWidgetItemStatus` がサーバーに届かない時にエラーで終わることのテスト
 class WidgetFirestoreTests: XCTestCase {
 
   /// テストごとに別の名前で FirebaseApp を作る。Firestore のインスタンスとローカルキャッシュのディレクトリは app 名ごとに分かれるため、

@@ -10,7 +10,7 @@ import 'package:shoppinglist/features/resolver/database.dart';
 import 'package:shoppinglist/utils/logger/error.dart';
 
 /// 切り替えの一覧のキー (ios/ShoppingListWidget/WidgetPendingToggle.swift と同じ値)。
-const _key = 'widget_pending_toggle';
+const _pendingTogglesKey = 'widget_pending_toggle';
 
 /// 反映した切り替えの id の配列のキー (ios/ShoppingListWidget/WidgetPendingToggle.swift と同じ値)。
 const _appliedToggleIDsKey = 'widget_applied_toggle_ids';
@@ -167,7 +167,7 @@ void main() {
   ];
 
   test('残っている切り替えをすべて、押した後の状態で書き込み、反映済みにする', () async {
-    storage[_key] = jsonEncode([
+    storage[_pendingTogglesKey] = jsonEncode([
       _toggle(itemID: 'tea', currentStatus: 'unchecked'),
       _toggle(itemID: 'rice', currentStatus: 'checked', groupID: 'g2'),
     ]);
@@ -193,7 +193,7 @@ void main() {
   });
 
   test('オフラインで書き込みが完了しなくても、すべて書き込みに出して反映済みにする', () async {
-    storage[_key] = jsonEncode([
+    storage[_pendingTogglesKey] = jsonEncode([
       _toggle(itemID: 'tea', currentStatus: 'unchecked'),
       _toggle(itemID: 'rice', currentStatus: 'unchecked'),
     ]);
@@ -215,7 +215,7 @@ void main() {
       plugin: 'cloud_firestore',
       code: 'not-found',
     );
-    storage[_key] = jsonEncode([
+    storage[_pendingTogglesKey] = jsonEncode([
       _toggle(itemID: 'deleted', currentStatus: 'unchecked'),
       _toggle(itemID: 'rice', currentStatus: 'unchecked'),
     ]);
@@ -237,12 +237,12 @@ void main() {
   });
 
   test('反映の保存と同時にウィジェットで押された切り替えも、次の回に書き込む', () async {
-    storage[_key] = jsonEncode([
+    storage[_pendingTogglesKey] = jsonEncode([
       _toggle(itemID: 'tea', currentStatus: 'unchecked'),
     ]);
     onBeforeSave =
         () =>
-            storage[_key] = jsonEncode([
+            storage[_pendingTogglesKey] = jsonEncode([
               _toggle(itemID: 'tea', currentStatus: 'unchecked'),
               _toggle(itemID: 'rice', currentStatus: 'unchecked'),
             ]);
@@ -258,7 +258,7 @@ void main() {
 
   test('一覧が無い時と、以前の版が書いた 1 件だけの辞書の時は書き込まない', () async {
     await apply();
-    storage[_key] = jsonEncode(
+    storage[_pendingTogglesKey] = jsonEncode(
       _toggle(itemID: 'old', currentStatus: 'unchecked'),
     );
     await apply();
