@@ -30,18 +30,6 @@ struct ShoppingListEntry: TimelineEntry {
     let totalCount: Int
 }
 
-struct ShoppingListItemData: Identifiable, Codable {
-    let id: String
-    let message: String
-    var status: String
-    let order: Int
-    let color: String?
-
-    var isChecked: Bool {
-        status == "checked"
-    }
-}
-
 struct Provider: AppIntentTimelineProvider {
     typealias Entry = ShoppingListEntry
     typealias Intent = ShoppingListConfigurationIntent
@@ -103,24 +91,18 @@ struct Provider: AppIntentTimelineProvider {
             items = loadItemsFromUserDefaults(groupID: groupID, shoppingListID: shoppingListID)
         }
 
-        // done/total は filter 前の全アイテムで計算する（progress sliver と mono 表記用）。
-        let totalCount = items.count
-        let doneCount = items.filter { $0.isChecked }.count
-
-        if !showChecked {
-            items = items.filter { !$0.isChecked }
-        }
+        let content = widgetListContent(storedItems: items, showCheckedItems: showChecked)
 
         return ShoppingListEntry(
             date: Date(),
             groupID: groupID,
             shoppingListID: shoppingListID,
             shoppingListName: shoppingListName,
-            items: items,
+            items: content.items,
             showCheckedItems: showChecked,
             themeColorHex: themeColorHex,
-            doneCount: doneCount,
-            totalCount: totalCount
+            doneCount: content.doneCount,
+            totalCount: content.totalCount
         )
     }
 
