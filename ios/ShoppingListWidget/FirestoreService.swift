@@ -70,10 +70,7 @@ func fetchFirestoreItems(groupID: String, shoppingListID: String) async -> [Shop
           let collectionPath = widgetItemsCollectionPath(groupID: groupID, shoppingListID: shoppingListID) else { return [] }
     return await withWidgetFirestore(app: app) { db in
         do {
-            let snapshot = try await db
-                .collection(collectionPath)
-                .order(by: "order", descending: false)
-                .limit(to: 20)
+            let snapshot = try await widgetItemsQuery(firestore: db, collectionPath: collectionPath)
                 .getDocuments()
 
             return snapshot.documents.compactMap { doc -> ShoppingListItemData? in
