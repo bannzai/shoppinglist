@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shoppinglist/entity/group_shopping_list_item.dart';
 import 'package:shoppinglist/features/home_widget/home_widget_data_sync.dart';
 
 void main() {
@@ -182,6 +185,52 @@ void main() {
         ),
         isTrue,
       );
+      expect(calls.any((c) => c.method == 'updateWidget'), isTrue);
+    });
+  });
+
+  group('syncCurrentShoppingListItems', () {
+    test('ウィジェットの表示行数を超えるアイテムも、状態を含めてすべて保存する', () async {
+      await HomeWidgetDataSync.syncCurrentShoppingListItems(
+        groupID: 'group-1',
+        shoppingListID: 'list-1',
+        shoppingListName: 'リスト',
+        items: [
+          for (var index = 0; index < 7; index++)
+            GroupShoppingListItem(
+              id: 'item-$index',
+              groupID: 'group-1',
+              shoppingListID: 'list-1',
+              userID: 'user-1',
+              message: '品物$index',
+              order: index,
+              status:
+                  index == 6
+                      ? GroupShoppingListItemStatus.checked
+                      : GroupShoppingListItemStatus.unchecked,
+              description: null,
+              color: null,
+              imageURL: null,
+              checkedByUserID: null,
+              lastEditedByUserID: null,
+            ),
+        ],
+      );
+
+      final savedItemsJson =
+          calls
+                  .singleWhere(
+                    (c) =>
+                        c.method == 'saveWidgetData' &&
+                        c.arguments['id'] == 'widget_items_group-1_list-1',
+                  )
+                  .arguments['data']
+              as String;
+      final savedItems = jsonDecode(savedItemsJson) as List<dynamic>;
+      expect(savedItems.map((item) => item['status']), [
+        for (var index = 0; index < 6; index++) 'unchecked',
+        'checked',
+      ]);
       expect(calls.any((c) => c.method == 'updateWidget'), isTrue);
     });
   });

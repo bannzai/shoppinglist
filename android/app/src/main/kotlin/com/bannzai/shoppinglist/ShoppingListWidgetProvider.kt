@@ -57,11 +57,7 @@ class ShoppingListWidgetProvider : HomeWidgetProvider() {
             val key = "widget_items_${groupID}_${shoppingListID}"
             val itemsJson = widgetData.getString(key, "[]") ?: "[]"
 
-            // done/total を mono count に反映（progress 状況用）。Flutter 側 home_widget_data_sync.dart と同期。
-            val countKey = "${groupID}_${shoppingListID}"
-            val doneCount = widgetData.getInt("widget_done_count_$countKey", 0)
-            val totalCount = widgetData.getInt("widget_total_count_$countKey", 0)
-            views.setTextViewText(R.id.widget_count, "${doneCount}/${totalCount}")
+            views.setTextViewText(R.id.widget_count, widgetCountText(itemsJson = itemsJson))
             views.setTextColor(R.id.widget_count, themeColor)
 
             val textIds = arrayOf(R.id.item_text_0, R.id.item_text_1, R.id.item_text_2, R.id.item_text_3, R.id.item_text_4)
@@ -106,5 +102,19 @@ class ShoppingListWidgetProvider : HomeWidgetProvider() {
 
             appWidgetManager.updateAppWidget(widgetId, views)
         }
+    }
+}
+
+/**
+ * ウィジェットのアイテムキャッシュ (Flutter 側 home_widget_data_sync.dart が保存する、リスト全体の JSON 配列) の「済み/全体」の件数の表示を返す。
+ * JSON を解析できない時は行も表示されないため、0/0 を返す。
+ */
+private fun widgetCountText(itemsJson: String): String {
+    return try {
+        val items = org.json.JSONArray(itemsJson)
+        val doneCount = (0 until items.length()).count { items.getJSONObject(it).optString("status") == "checked" }
+        "${doneCount}/${items.length()}"
+    } catch (e: org.json.JSONException) {
+        "0/0"
     }
 }

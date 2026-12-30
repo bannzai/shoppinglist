@@ -40,7 +40,7 @@ class ShoppingListWidgetCountTest {
         }
     }
 
-    /** アプリが同期した時と同じ形で、件数 0/全体 とアイテムを保存する。 */
+    /** 表示中のリストのアイテムを保存する。widget_done_count / widget_total_count は、公開済みの版のアプリが端末に残した古い件数を表す。 */
     private fun saveWidgetData(itemsJson: String, totalCount: Int) {
         preferences.edit()
             .putString("widget_current_group_id", "group1")
