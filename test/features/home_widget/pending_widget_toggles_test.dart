@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shoppinglist/entity/group_shopping_list_item.dart';
 import 'package:shoppinglist/features/home_widget/pending_widget_toggles.dart';
 import 'package:shoppinglist/features/resolver/database.dart';
@@ -29,6 +30,7 @@ class _RecordingGroupDatabase extends GroupDatabase {
     required this.onUpdate,
   });
 
+  /// 書き込みをこのデータベースに記録するアイテムのコレクションを返す。
   @override
   CollectionReference<GroupShoppingListItem> shoppingListItemsReference({
     required String shoppingListID,
@@ -51,6 +53,7 @@ class _RecordingItemsReference extends Fake
 
   _RecordingItemsReference({required this.database, required this.path});
 
+  /// 書き込みを [database] に記録するアイテムの文書を返す。[path] はアイテムの ID で、null は渡せない。
   @override
   DocumentReference<GroupShoppingListItem> doc([String? path]) =>
       _RecordingItemReference(
@@ -81,6 +84,7 @@ class _RecordingItemReference extends Fake
     required this.id,
   });
 
+  /// 文書のパスと [data] を記録し、[database] の onUpdate が決めた Future を返す。
   @override
   Future<void> update(Map<Object, Object?> data) {
     database.updates.add((path, data));
@@ -93,6 +97,7 @@ class _RecordingErrorLogger extends ErrorLogger {
   /// 記録したエラー。
   final List<Object?> errors = [];
 
+  /// [exception] を [errors] に足す。[stack] は使わない。
   @override
   void recordError(dynamic exception, StackTrace? stack) =>
       errors.add(exception);
@@ -253,6 +258,33 @@ void main() {
     expect(writtenStatuses(), [
       ('g1/l1/tea', 'checked'),
       ('g1/l1/rice', 'checked'),
+    ]);
+  });
+
+  test('provider は、切り替えごとのグループのデータベースに書き込む', () async {
+    storage[_pendingTogglesKey] = jsonEncode([
+      _toggle(itemID: 'tea', currentStatus: 'unchecked'),
+      _toggle(itemID: 'rice', currentStatus: 'unchecked', groupID: 'g2'),
+    ]);
+    final container = ProviderContainer(
+      overrides: [
+        for (final groupID in ['g1', 'g2'])
+          groupDatabaseProvider(groupID: groupID).overrideWithValue(
+            _RecordingGroupDatabase(
+              groupID: groupID,
+              updates: updates,
+              onUpdate: (_) async {},
+            ),
+          ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(applyPendingWidgetTogglesProvider).call();
+
+    expect(writtenStatuses(), [
+      ('g1/l1/tea', 'checked'),
+      ('g2/l1/rice', 'checked'),
     ]);
   });
 

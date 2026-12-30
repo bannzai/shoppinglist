@@ -279,8 +279,10 @@ class WidgetPendingToggleTests: XCTestCase {
     XCTAssertEqual(statuses(shoppingListID: "l1"), ["checked", "unchecked"])
     XCTAssertEqual(statuses(shoppingListID: "l2"), ["unchecked", "unchecked"])
     XCTAssertEqual(statuses(groupID: "g2", shoppingListID: "l1"), ["unchecked", "unchecked"])
-    let appliedToggleID = try XCTUnwrap(storedToggles(userDefaults: userDefaults)?.first?["id"])
-    userDefaults.set("[\"\(appliedToggleID)\"]", forKey: "widget_applied_toggle_ids")
+    userDefaults.set(
+      "[\"\(try XCTUnwrap(storedToggles(userDefaults: userDefaults)?.first?["id"]))\"]",
+      forKey: "widget_applied_toggle_ids"
+    )
     XCTAssertEqual(statuses(shoppingListID: "l1"), ["unchecked", "unchecked"])
   }
 

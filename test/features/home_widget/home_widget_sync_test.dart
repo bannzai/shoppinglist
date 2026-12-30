@@ -39,6 +39,7 @@ class _CountingApplyPendingWidgetToggles extends Fake
   /// 呼ばれた回数。
   int callCount = 0;
 
+  /// [callCount] を 1 増やす。Firestore と UserDefaults には触れない。
   @override
   Future<void> call() async {
     callCount++;

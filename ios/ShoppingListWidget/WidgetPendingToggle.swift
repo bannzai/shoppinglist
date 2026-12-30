@@ -122,9 +122,9 @@ func toggleWidgetItem(
         let previousWriteTask = widgetItemLastWrites[itemPath]?.task
         let writeTask = Task {
             let isPreviousWritten = await previousWriteTask?.value ?? false
-            let isLastToggle = widgetItemLastWritesLock.withLock { widgetItemLastWrites[itemPath]?.toggleID == pendingToggleID }
-            let isPending = loadPendingToggles(userDefaults: userDefaults).contains { $0["id"] == pendingToggleID }
-            guard isLastToggle, isPending || isPreviousWritten else { return isPreviousWritten }
+            guard widgetItemLastWritesLock.withLock({ widgetItemLastWrites[itemPath]?.toggleID == pendingToggleID }),
+                  loadPendingToggles(userDefaults: userDefaults).contains(where: { $0["id"] == pendingToggleID }) || isPreviousWritten
+            else { return isPreviousWritten }
             guard await writeToFirestore() else { return false }
             updatePendingToggles(userDefaults: userDefaults) { pendingToggles in
                 pendingToggles.removeAll { $0["id"] == pendingToggleID }

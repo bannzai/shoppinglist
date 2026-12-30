@@ -9,7 +9,8 @@ class WidgetFirestoreTests: XCTestCase {
   /// テストごとに別の名前で FirebaseApp を作る。Firestore のインスタンスとローカルキャッシュのディレクトリは app 名ごとに分かれるため、
   /// テスト間・ホストアプリの既定 app と状態を共有しない。
   private func makeFirebaseApp(name: String) -> FirebaseApp {
-    // ネットワークに出ない (`source: .cache` だけを使う) ため、形式だけ満たす架空の値にしている。
+    // 本物の Firebase プロジェクトにはつながない (ローカルキャッシュだけを読むか、端末の中の待ち受けの無いポートに向ける) ため、
+    // 形式だけ満たす架空の値にしている。
     // テストのホストアプリ (Runner) が FirebaseAuth・FirebaseInstallations をリンクしており、configure の時点で両者が
     // API キーの有無と形式 (`A` で始まる 39 文字。FIRInstallations の validateAPIKey) を検査して落ちるため、API キーも入れる
     let options = FirebaseOptions(googleAppID: "1:1234567890:ios:0123456789abcdef", gcmSenderID: "1234567890")
