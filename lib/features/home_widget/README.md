@@ -30,7 +30,7 @@ iOS/Android のホームウィジェット（`ShoppingListWidget`）が参照す
 - `widget_theme_color_hex` / `widget_is_premium`
 - `widget_shopping_lists`（JSON配列） / `widget_current_group_id`
 - `widget_current_shopping_list_id` / `widget_current_shopping_list_name`
-- `widget_items_{groupID}_{shoppingListID}`（リスト全体のアイテムのJSON配列。ウィジェットの「済み/全体」の件数は、iOS/Android ともこの配列から数える）
+- `widget_items_{groupID}_{shoppingListID}`（入力用の空行を除いた、リスト全体のアイテムのJSON配列。ウィジェットの「済み/全体」の件数は、iOS/Android ともこの配列から数える）
 
 ## ウィジェット再描画（Issue #475 Root Cause 2）
 `home_widget` の `updateWidget()` は iOS で `WidgetCenter.reloadTimelines(ofKind:)` しか呼ばず、
