@@ -20,6 +20,7 @@ launched_at: 2026-08-20   # 公開日 (YYYY-MM-DD)。App Store の初回公開�
 | 直近14日の★1〜2レビュー数 | appstore-research skill: `bash ~/.agents/skills/appstore-research/scripts/fetch-reviews.sh 6739724511 --country jp --pages 1` の出力で `date` が直近 14 日かつ `rating` が 2 以下の行数 | <= 1 | >= 3 x2 | 低評価の内容が共有 (招待・同期) に集中していたら、共有の導線の作り直しを最優先の改善 issue にする |
 | 直近14日のFATALクラッシュissue数 | firebase-crashlytics-triage skill: `bash ~/.agents/skills/firebase-crashlytics-triage/scripts/crashlytics.sh top-issues --app-id <iOS の app ID> --days 14 --error-types FATAL` の topIssues の行数 (prod の plist はリポジトリに無いため、`firebase apps:list --project shoppinglist-prod-857bb` で iOS の app ID を取って渡す) | <= 5 | > 30 x2 | 上位 issue のイベント数が 1 件で 100 を超えていたら、機能追加より先にその修正 issue を出す |
 | 直近14日のFATALクラッシュissue数 (Android) | 上と同じコマンドで `--app-id` に `firebase apps:list --project shoppinglist-prod-857bb` の ANDROID の app ID を渡した topIssues の行数 | <= 5 | > 30 x2 | 上の iOS の行と同じ |
+| 直近14日の新規顧客数 | `bash ~/.agents/skills/product-loop/scripts/read-dashboard-metric.sh --repo bannzai/shoppinglist --metric new_customers --field new_customers --days 14 --agg sum` の `VALUE` | >= 10 | < 5 x2 | 新規顧客が続いているのに有料化が 1 件も起きなければ、paywall の導線の見直しを改善 issue にする |
 
 平均評価は 2026-09-29 時点で 0 件のため判定基準に入れない。10 件を超えたら agent が `>= 4.0` / `< 3.5 x2` の行を足す。
 
@@ -57,6 +58,7 @@ launched_at: 2026-08-20   # 公開日 (YYYY-MM-DD)。App Store の初回公開�
 | 2026-12-28 | 判定日 | 継続 (判定日は 2026-11-10。ループが 2026-11-02 を最後に止まっていたため、この日に判定した)。判定基準の 3 行すべてが継続のしきい値内 (値は `documents/loop/metrics-2026-11-10.json`)。転換の条件 (上位 issue のイベント数が 1 件で 100 超) には iOS のウィジェット拡張のクラッシュが当たったままだが、修正 (#718、PR #722) は main にあり、発生しているのは公開版の 1.0.0 のため、修正 issue を重ねずリリースで届ける。リリースが進まない原因は、このリポジトリに GitHub Release・タグが 1 つも無く、週次リリース確認がリリース候補を出さないこと (`build-report.sh` の実行で確認)。公開済みの 1.0.0 の GitHub Release を作る issue を出し、次の週次リリース確認からリリース候補が出るようにする | agent |
 | 2026-12-30 | 無人実装 (#854) | アカウントの削除を Functions に移す時に、issue に無かった 4 点を決めた。(1) 消した人がオーナーだったグループのオーナーは変えない (残ったメンバーがグループ名の変更とメンバーを外す操作をできないのは、今までと同じ)。(2) Apple / Google と連携したアカウントには、最後のサインインから 5 分を過ぎると再ログインを求める (Firebase のクライアント SDK の削除が直近のサインインを求めていた挙動を保つため)。(3) ゲストには再ログインを求めない (手段が無く、今までも求められなかったため)。(4) AI の機能の利用回数と有料プランの状態も消す (確認の画面が「ユーザー情報がすべて削除されます」と約束しているため)。どれもコードの変更だけで変えられる | agent |
 | 2026-12-30 | PR #857 の確認 | アカウントを削除した人を、所属する全グループのメンバーの一覧からも外す。表示名だけを消すと、グループの人数に数えられたまま残り、オーナーも画面から外せなくなるため。外した人のカテゴリは、ほかのメンバーの取り込み元の候補にも出なくなる (データは残る) | owner |
+| 2026-12-31 | 無人ループ | 週次リリース確認 (`weekly-release-check:2026-12-30`) で owner が「進める」を選んだ提案 P-2026-10-27-1 のとおり、判定基準に「直近14日の新規顧客数」の行を足した。レビューとクラッシュの 3 行は「問題が起きていない」ことしか示さず、利用の有無を読めないため。反映した日の実測は継続のしきい値を下回り、打ち切り条件には当たらない。このまま次の判定日 2027-01-05 を迎えると、転換か継続かを agent が判断する | owner |
 
 ## agent に任せること
 
