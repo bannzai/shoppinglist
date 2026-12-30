@@ -60,8 +60,8 @@
 
 - 本人が送ったものの探し方: `inquiries` をユーザー ID で検索して全件の ID を出し、お問い合わせのチャンネルをその ID で検索する。続けて、チャンネルをユーザー ID でも検索する。通知は Firestore への保存より先に送るため、保存に失敗したお問い合わせは Slack にだけ残る。担当者がスレッドに返信やメモを書いていれば、それも消す
 - ほかの人が送ったものの探し方: 添付の写しには、送った人が入っているグループの全員の表示名とユーザー ID が入る (`firebase/functions/src/entity/snapshot.ts`)。`inquiries` の全件を読み、`snapshotJson` に請求した人のユーザー ID を含むものを選ぶ (`snapshotJson` は JSON を 1 つの文字列にしたもので、ユーザー ID との完全一致の条件では選べない)。該当するお問い合わせは、添付のファイルだけを消し (同じ写しは Firestore の `snapshotJson` にも残る)、ほかの人の通知の本文は残す。チャンネルの添付のうち、ファイル名の ID が `inquiries` に無いものは、ファイルを開いてユーザー ID を含むかを確かめる
-- 画面で消す: ワークスペースのオーナーと管理者は、チャンネル内のメンバーのメッセージを削除できる。削除したメッセージは復元できない ( https://slack.com/help/articles/202395258-Edit-or-delete-messages )。Bot の投稿にも当てはまるかは、この文書に記載が無く未確認
-- API で消す: `chat.delete` は、Bot token では「その Bot が投稿したメッセージ」だけを削除できる。スコープは `chat:write` ( https://docs.slack.dev/reference/methods/chat.delete )。ファイルは `files.delete` で削除する。スコープは `files:write` ( https://docs.slack.dev/reference/methods/files.delete )。Bot が投稿したファイルを Bot token で消せるかは、この文書に明記が無く未確認。どちらのスコープも、今の投稿と添付が使っているもの (`firebase/functions/src/functions/utils/slack.ts`)。通知の `ts` とファイルの ID は保存していないため、Slack の画面のリンクから取る
+- 画面で消す: ワークスペースのオーナーと管理者は、チャンネル内のメンバーのメッセージを削除できる。削除したメッセージは復元できない ( https://slack.com/help/articles/202395258-Edit-or-delete-messages )。Bot の投稿にも当てはまるかは、この文書に記載が無く未確認。ファイルは、オーナーと管理者が、パブリックチャンネルと自分が参加しているプライベートチャンネルのものを削除できる ( https://slack.com/help/articles/218159688 )
+- API で消す: `chat.delete` は、Bot token では「その Bot が投稿したメッセージ」だけを削除できる。スコープは `chat:write` ( https://docs.slack.dev/reference/methods/chat.delete )。ファイルは `files.delete` で削除する ( https://docs.slack.dev/reference/methods/files.delete )。スコープの `files:write` は、アプリとしてファイルをアップロード・編集・削除する権限 ( https://docs.slack.dev/reference/scopes/files.write )。どちらのスコープも、今の投稿と添付が使っているもの (`firebase/functions/src/functions/utils/slack.ts`)。通知の `ts` とファイルの ID は保存していないため、Slack の画面のリンクから取る
 - 親のメッセージを消すと、スレッドの返信とファイルも消えるかは未確認。通知とファイルを別々に消し、両方が消えたことを見て確かめる
 - フリープランでは、メッセージとファイルは 90 日か 1 年の設定した期間で削除される ( https://slack.com/help/articles/203457187-Customize-data-retention-in-Slack )。使っているワークスペースのプランと設定、表示されなくなった古い通知を手で消せるかは未確認
 
