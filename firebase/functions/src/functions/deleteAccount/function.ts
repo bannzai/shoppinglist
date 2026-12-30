@@ -80,6 +80,19 @@ async function leaveGroup({
   });
 }
 
+/** 本人が所属する全グループから、本人を外す。 */
+async function leaveAllGroups({ userID }: { userID: string }): Promise<void> {
+  await Promise.all(
+    (
+      await admin
+        .firestore()
+        .collection("groups")
+        .where("memberUserIDs", "array-contains", userID)
+        .get()
+    ).docs.map((groupDoc) => leaveGroup({ groupRef: groupDoc.ref, userID })),
+  );
+}
+
 /**
  * 呼び出し元のアカウントと、本人の個人情報を持つ文書を削除するFunction。
  *
@@ -123,17 +136,12 @@ const deleteAccountFlow = ai.defineFlow(
 
     try {
       const firestore = admin.firestore();
-      await Promise.all(
-        (
-          await firestore
-            .collection("groups")
-            .where("memberUserIDs", "array-contains", uid)
-            .get()
-        ).docs.map((groupDoc) =>
-          leaveGroup({ groupRef: groupDoc.ref, userID: uid }),
-        ),
-      );
-      await firestore.recursiveDelete(firestore.collection("users").doc(uid));
+      const userRef = firestore.collection("users").doc(uid);
+      await leaveAllGroups({ userID: uid });
+      await userRef.delete();
+      await firestore.recursiveDelete(userRef);
+      // 1 回目に探した後から users の文書を消すまでの間に、別の端末で参加したグループから外す。
+      await leaveAllGroups({ userID: uid });
       await deleteAuthUser({ userID: uid });
 
       return {

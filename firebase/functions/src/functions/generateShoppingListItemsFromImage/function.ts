@@ -8,6 +8,10 @@ import { onCallGenkit } from "firebase-functions/https";
 import * as z from "zod";
 import { ai } from "../utils/genkit";
 import { currentAuthUID } from "../utils/currentAuthUID";
+import {
+  missingUserErrorMessage,
+  userDocumentExists,
+} from "../utils/userDocument";
 import { appAuthPolicy } from "../utils/authPolicy";
 import { assertNotInMaintenance } from "../../lib/maintenance/firebase-functions-maintenance-guard";
 import { readMaintenanceState } from "../utils/maintenance";
@@ -86,7 +90,7 @@ async function cleanupTemporaryImage(filePath: string): Promise<void> {
  * ```
  *
  * ## 制限
- * - 認証必須
+ * - 認証必須。本人の users の文書が無い (アカウントを削除した) 時は NG を返し、利用回数を書かず AI も呼ばない
  * - 画像: JPEG/PNG/WebP/HEIC/HEIF、10MB以下
  * - 月次利用上限: 無料5回、プレミアム50回（UTC基準）
  * - groupID / shoppingListID（任意・両方セットで指定）: 指定すると生成に使った
@@ -198,6 +202,9 @@ const generateShoppingListItemsFromImageFlow = ai.defineFlow(
     // 上限判定とカウント更新は同一トランザクション内で実施
     // 冪等にしない理由: 月次利用上限を正確に適用するため、成功リクエストごとに1回だけ加算する必要がある。
     const limitCheckResult = await firestore.runTransaction(async (tx) => {
+      if (!(await userDocumentExists({ transaction: tx, userID: uid }))) {
+        return { isUserMissing: true as const };
+      }
       const aiUsageDoc = await tx.get(aiUsageRef);
       const aiUsageData = aiUsageDoc.data() as UserAIUsageData | undefined;
       const used = aiUsageData?.imageRecognitionCount ?? 0;
@@ -221,6 +228,13 @@ const generateShoppingListItemsFromImageFlow = ai.defineFlow(
       }
       return { isLimitReached: false as const };
     });
+
+    if (limitCheckResult.isUserMissing) {
+      return {
+        result: "NG" as const,
+        error: { message: missingUserErrorMessage },
+      };
+    }
 
     if (limitCheckResult.isLimitReached) {
       // 月次上限の発動を Cloud Logging から確認できるように記録する (Issue #524)。

@@ -5,6 +5,10 @@ import { onCallGenkit } from "firebase-functions/https";
 import * as z from "zod";
 import { ai } from "../utils/genkit";
 import { currentAuthUID } from "../utils/currentAuthUID";
+import {
+  missingUserErrorMessage,
+  userDocumentExists,
+} from "../utils/userDocument";
 import { appAuthPolicy } from "../utils/authPolicy";
 import {
   DataResponseSchema,
@@ -118,6 +122,10 @@ const acceptGroupInvitationFlow = ai.defineFlow(
         // 冪等性: 既にメンバーの場合は何もしない
         if (memberUserIDs.includes(uid)) {
           return "alreadyMember" as const;
+        }
+
+        if (!(await userDocumentExists({ transaction, userID: uid }))) {
+          throw new Error(missingUserErrorMessage);
         }
 
         transaction.update(groupDoc.ref, {
