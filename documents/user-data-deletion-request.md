@@ -51,7 +51,7 @@
 本人が送ったお問い合わせの通知と、そのスレッドに添付した `inquiry_snapshot_<お問い合わせの ID>.json` を削除する。ほかの人の添付に本人の情報が入っていれば、それも削除する。どちらも、お問い合わせの Bot が投稿したもの。
 
 - 本人が送ったものの探し方: `inquiries` をユーザー ID で検索して全件の ID を出し、お問い合わせのチャンネルをその ID で検索する。続けて、チャンネルをユーザー ID でも検索する。通知は Firestore への保存より先に送るため、保存に失敗したお問い合わせは Slack にだけ残る。担当者がスレッドに返信やメモを書いていれば、それも消す
-- ほかの人が送ったものの探し方: 添付の写しには、送った人が入っているグループの全員の表示名とユーザー ID が入る (`firebase/functions/src/entity/snapshot.ts`)。`inquiries` の全件を読み、`snapshotJson` に請求した人のユーザー ID を含むものを選ぶ (Firestore は文字列の部分一致で検索できない)。該当するお問い合わせは、添付のファイルだけを消し、ほかの人の通知の本文は残す。チャンネルの添付のうち、ファイル名の ID が `inquiries` に無いものは、ファイルを開いてユーザー ID を含むかを確かめる
+- ほかの人が送ったものの探し方: 添付の写しには、送った人が入っているグループの全員の表示名とユーザー ID が入る (`firebase/functions/src/entity/snapshot.ts`)。`inquiries` の全件を読み、`snapshotJson` に請求した人のユーザー ID を含むものを選ぶ (`snapshotJson` は JSON を 1 つの文字列にしたもので、ユーザー ID との完全一致の条件では選べない)。該当するお問い合わせは、添付のファイルだけを消し、ほかの人の通知の本文は残す。チャンネルの添付のうち、ファイル名の ID が `inquiries` に無いものは、ファイルを開いてユーザー ID を含むかを確かめる
 - 画面で消す: ワークスペースのオーナーと管理者は、チャンネル内のメンバーのメッセージを削除できる。削除したメッセージは復元できない ( https://slack.com/help/articles/202395258-Edit-or-delete-messages )。Bot の投稿にも当てはまるかは、この文書に記載が無く未確認
 - API で消す: `chat.delete` は、Bot token では「その Bot が投稿したメッセージ」だけを削除できる。スコープは `chat:write` ( https://docs.slack.dev/reference/methods/chat.delete )。ファイルは `files.delete` で削除する。スコープは `files:write` ( https://docs.slack.dev/reference/methods/files.delete )。どちらのスコープも、今の投稿と添付が使っているもの (`firebase/functions/src/functions/utils/slack.ts`)。通知の `ts` とファイルの ID は保存していないため、Slack の画面のリンクから取る
 - 親のメッセージを消すと、スレッドの返信とファイルも消えるかは未確認。通知とファイルを別々に消し、両方が消えたことを見て確かめる
@@ -78,7 +78,9 @@
 
 ## 削除できない情報
 
-- ユーザー ID を渡す前の記録。サインインの前の操作 (オンボーディング等) は、Google Analytics ではアプリのインスタンスの ID だけで記録される。クラッシュの記録も、ユーザー ID を渡す前のものには ID が付かない。アプリはインスタンスの ID を保存していないため、本人の記録を探せない。Google Analytics も、ユーザー ID と仮名の ID を対応付ける機能を提供していない ( https://support.google.com/analytics/answer/9283607 )
+- ユーザー ID と結び付いていない記録。アプリはインスタンスの ID を保存していないため、本人の記録を探せない
+  - Google Analytics: ユーザー ID を設定しても、記録済みのイベントには影響しない ( https://firebase.google.com/docs/analytics/userid )。一方、同じセッションの中でサインインした時は、サインインの前のイベントもそのユーザー ID に関連付くとする文書もある ( https://support.google.com/analytics/answer/9213390 )。関連付いたイベントが、ユーザー ID での削除で消えるかは未確認。ユーザー ID と仮名の ID を対応付ける機能は提供されていない ( https://support.google.com/analytics/answer/9283607 )
+  - Firebase Crashlytics: 削除の API は、指定したユーザー ID に関連付いた記録だけを消す (出典は上の API の文書)。ユーザー ID を渡す前のクラッシュの記録に、後から ID が付くかは未確認
 - 識別子を特定できない人の情報 (上の「識別子を特定する」)
 
 `docs/AccountDeletion.md` と `docs/PrivacyPolicy.md` の約束は、この 2 つを除いた範囲で書いている。
