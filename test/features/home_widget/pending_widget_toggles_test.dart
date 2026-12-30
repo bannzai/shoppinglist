@@ -12,6 +12,9 @@ import 'package:shoppinglist/utils/logger/error.dart';
 /// 切り替えの一覧のキー (ios/ShoppingListWidget/WidgetPendingToggle.swift と同じ値)。
 const _key = 'widget_pending_toggle';
 
+/// 反映した切り替えの id の配列のキー (ios/ShoppingListWidget/WidgetPendingToggle.swift と同じ値)。
+const _appliedToggleIDsKey = 'widget_applied_toggle_ids';
+
 /// update() に出された書き込みを、文書のパスと内容の組で記録する [GroupDatabase] のフェイク。
 class _RecordingGroupDatabase extends GroupDatabase {
   /// 書き込みの記録先。
@@ -95,12 +98,13 @@ class _RecordingErrorLogger extends ErrorLogger {
       errors.add(exception);
 }
 
-/// 一覧の 1 件を作る。
+/// 一覧の 1 件を作る。id は「アイテムの ID-押す前の状態」にする。
 Map<String, String> _toggle({
   required String itemID,
   required String currentStatus,
   String groupID = 'g1',
 }) => {
+  'id': '$itemID-$currentStatus',
   'groupID': groupID,
   'shoppingListID': 'l1',
   'itemID': itemID,
@@ -114,11 +118,14 @@ void main() {
   final storage = <String, Object?>{};
   final updates = <(String, Map<Object, Object?>)>[];
   late _RecordingErrorLogger recordingErrorLogger;
+  // アプリが保存する直前に、ウィジェットのプロセスが行う操作
+  void Function()? onBeforeSave;
   final originalErrorLogger = errorLogger;
 
   setUp(() {
     storage.clear();
     updates.clear();
+    onBeforeSave = null;
     recordingErrorLogger = _RecordingErrorLogger();
     errorLogger = recordingErrorLogger;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -128,6 +135,7 @@ void main() {
             case 'getWidgetData':
               return storage[id];
             case 'saveWidgetData':
+              onBeforeSave?.call();
               // iOS の home_widget は null の保存でアプリごと落ちる
               storage[id] = call.arguments['data']!;
               return true;
@@ -158,7 +166,7 @@ void main() {
     for (final (path, data) in updates) (path, data['status']),
   ];
 
-  test('残っている切り替えをすべて、押した後の状態で書き込み、一覧を空にする', () async {
+  test('残っている切り替えをすべて、押した後の状態で書き込み、反映済みにする', () async {
     storage[_key] = jsonEncode([
       _toggle(itemID: 'tea', currentStatus: 'unchecked'),
       _toggle(itemID: 'rice', currentStatus: 'checked', groupID: 'g2'),
@@ -175,13 +183,16 @@ void main() {
       'updatedDateTime',
       'serverUpdatedDateTime',
     });
-    expect(storage[_key], '[]');
+    expect(jsonDecode(storage[_appliedToggleIDsKey]! as String), [
+      'tea-unchecked',
+      'rice-checked',
+    ]);
 
     await apply();
     expect(updates, hasLength(2), reason: '反映済みの切り替えを次の起動で書き直さない');
   });
 
-  test('オフラインで書き込みが完了しなくても、すべて書き込みに出して一覧から消す', () async {
+  test('オフラインで書き込みが完了しなくても、すべて書き込みに出して反映済みにする', () async {
     storage[_key] = jsonEncode([
       _toggle(itemID: 'tea', currentStatus: 'unchecked'),
       _toggle(itemID: 'rice', currentStatus: 'unchecked'),
@@ -193,7 +204,10 @@ void main() {
       ('g1/l1/tea', 'checked'),
       ('g1/l1/rice', 'checked'),
     ]);
-    expect(storage[_key], '[]');
+    expect(jsonDecode(storage[_appliedToggleIDsKey]! as String), [
+      'tea-unchecked',
+      'rice-unchecked',
+    ]);
   });
 
   test('1 件の書き込みが失敗しても、残りを書き込み、失敗を記録する', () async {
@@ -216,19 +230,30 @@ void main() {
 
     expect(writtenStatuses().last, ('g1/l1/rice', 'checked'));
     expect(recordingErrorLogger.errors, [notFound]);
-    expect(storage[_key], '[]');
+    expect(jsonDecode(storage[_appliedToggleIDsKey]! as String), [
+      'deleted-unchecked',
+      'rice-unchecked',
+    ]);
   });
 
-  test('反映している間にウィジェットで押された切り替えは一覧に残す', () async {
-    final later = _toggle(itemID: 'tea', currentStatus: 'checked');
+  test('反映の保存と同時にウィジェットで押された切り替えも、次の回に書き込む', () async {
     storage[_key] = jsonEncode([
       _toggle(itemID: 'tea', currentStatus: 'unchecked'),
     ]);
+    onBeforeSave =
+        () =>
+            storage[_key] = jsonEncode([
+              _toggle(itemID: 'tea', currentStatus: 'unchecked'),
+              _toggle(itemID: 'rice', currentStatus: 'unchecked'),
+            ]);
 
-    await apply(onUpdate: (_) async => storage[_key] = jsonEncode([later]));
+    await apply();
+    await apply();
 
-    expect(writtenStatuses(), [('g1/l1/tea', 'checked')]);
-    expect(jsonDecode(storage[_key]! as String), [later]);
+    expect(writtenStatuses(), [
+      ('g1/l1/tea', 'checked'),
+      ('g1/l1/rice', 'checked'),
+    ]);
   });
 
   test('一覧が無い時と、以前の版が書いた 1 件だけの辞書の時は書き込まない', () async {

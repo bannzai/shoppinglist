@@ -35,7 +35,7 @@ iOS/Android のホームウィジェット（`ShoppingListWidget`）が参照す
 ## ウィジェットのチェックの反映（iOS、Issue #870）
 iOS のウィジェットは押されたチェックを自分で Firestore に書き込む。書き込めなかった分は
 `widget_pending_toggle` に残り、`ApplyPendingWidgetToggles`（`pending_widget_toggles.dart`）が
-アプリの起動時と復帰時に Firestore へ書き込む。
+アプリの起動時と復帰時に Firestore へ書き込み、反映した分の id を `widget_applied_toggle_ids` に残す。
 記録の形式と書く側の決まりは `ios/ShoppingListWidget/WidgetPendingToggle.swift` のコメントが正。
 
 ## ウィジェット再描画（Issue #475 Root Cause 2）

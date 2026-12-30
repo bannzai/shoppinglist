@@ -1,19 +1,39 @@
 import Foundation
 
-/// Firestore へ書き込めたことをまだ確かめていない切り替えの一覧を置く UserDefaults のキー。
-/// 値は groupID・shoppingListID・itemID・currentStatus (押す前の状態) を持つ辞書の JSON の配列で、アプリ (lib/features/home_widget/pending_widget_toggles.dart) が読む。
+/// Firestore へ書き込めたことをまだ確かめていない切り替えの一覧を置く UserDefaults のキー。書くのはウィジェットだけ。
+/// 値は id (押した操作ごとに一意)・groupID・shoppingListID・itemID・currentStatus (押す前の状態) を持つ辞書の JSON の配列で、
+/// アプリ (lib/features/home_widget/pending_widget_toggles.dart) が読む。
 private let widgetPendingToggleKey = "widget_pending_toggle"
+
+/// アプリが Firestore に反映した切り替えの id の JSON の配列を置く UserDefaults のキー。書くのはアプリだけ。
+/// UserDefaults はプロセスをまたいで読み取りから書き込みまでを排他できないため、1 つの値を両方から書くと、同時に書いた時に片方が消える。
+private let widgetAppliedToggleIDsKey = "widget_applied_toggle_ids"
 
 /// 一覧の読み取りから書き込みまでを直列にするロック。続けて押された切り替えは同じプロセスで重なって実行されるため、
 /// 直列にしないと後の書き込みが前の 1 件を消す。
 private let widgetPendingToggleLock = NSLock()
 
-/// 一覧を読み、change で変えた結果を書き戻す。以前の版が書いた 1 件だけの辞書など、配列として読めない値は空の一覧として扱う。
+/// widgetItemWriteTasks の読み書きを直列にするロック。
+private let widgetItemWriteTasksLock = NSLock()
+
+/// アイテムごとの、最後に始めた Firestore への書き込み。同じアイテムの書き込みが重なると、先に押した方が後から成功して
+/// 最後の状態を巻き戻すため、前の書き込みを待つのに使う。キーはグループ・買い物リスト・アイテムの ID をつないだパス。
+private var widgetItemWriteTasks: [String: Task<Void, Never>] = [:]
+
+/// 一覧を読む。以前の版が書いた 1 件だけの辞書など、配列として読めない値は空の一覧として扱う。
+private func loadPendingToggles(userDefaults: UserDefaults) -> [[String: String]] {
+    userDefaults.string(forKey: widgetPendingToggleKey)
+        .flatMap { try? JSONDecoder().decode([[String: String]].self, from: Data($0.utf8)) } ?? []
+}
+
+/// 一覧を読み、アプリが反映した分を除いてから change で変えた結果を書き戻す。
 private func updatePendingToggles(userDefaults: UserDefaults, change: (inout [[String: String]]) -> Void) {
     widgetPendingToggleLock.lock()
     defer { widgetPendingToggleLock.unlock() }
-    var pendingToggles = userDefaults.string(forKey: widgetPendingToggleKey)
-        .flatMap { try? JSONDecoder().decode([[String: String]].self, from: Data($0.utf8)) } ?? []
+    let appliedToggleIDs = userDefaults.string(forKey: widgetAppliedToggleIDsKey)
+        .flatMap { try? JSONDecoder().decode(Set<String>.self, from: Data($0.utf8)) } ?? []
+    var pendingToggles = loadPendingToggles(userDefaults: userDefaults)
+        .filter { !appliedToggleIDs.contains($0["id"] ?? "") }
     change(&pendingToggles)
     guard !pendingToggles.isEmpty, let encoded = try? JSONEncoder().encode(pendingToggles) else {
         userDefaults.removeObject(forKey: widgetPendingToggleKey)
@@ -38,25 +58,27 @@ private func toggleCachedItemStatus(userDefaults: UserDefaults, groupID: String,
 ///
 /// writeToFirestore は書き込めた時に true を返す。書き込みの途中で拡張のプロセスが止められても切り替えを失わないよう、
 /// 書き込みの前に記録し、書き込めた時に消す。同じアイテムの記録は最後に押した 1 件だけを持つ。
+/// 同じアイテムの書き込みは 1 つずつ行い、待つ間にもう一度押された切り替えは書き込まない。
 func toggleWidgetItem(
     userDefaults: UserDefaults,
     groupID: String,
     shoppingListID: String,
     itemID: String,
     currentStatus: String,
-    writeToFirestore: () async -> Bool
+    writeToFirestore: @escaping () async -> Bool
 ) async {
-    let pendingToggle = [
-        "groupID": groupID,
-        "shoppingListID": shoppingListID,
-        "itemID": itemID,
-        "currentStatus": currentStatus,
-    ]
+    let pendingToggleID = UUID().uuidString
     updatePendingToggles(userDefaults: userDefaults) { pendingToggles in
         pendingToggles.removeAll {
             $0["groupID"] == groupID && $0["shoppingListID"] == shoppingListID && $0["itemID"] == itemID
         }
-        pendingToggles.append(pendingToggle)
+        pendingToggles.append([
+            "id": pendingToggleID,
+            "groupID": groupID,
+            "shoppingListID": shoppingListID,
+            "itemID": itemID,
+            "currentStatus": currentStatus,
+        ])
     }
     toggleCachedItemStatus(
         userDefaults: userDefaults,
@@ -65,10 +87,18 @@ func toggleWidgetItem(
         itemID: itemID,
         currentStatus: currentStatus
     )
-    if await writeToFirestore() {
-        updatePendingToggles(userDefaults: userDefaults) { pendingToggles in
-            // 書き込みを待つ間に同じアイテムがもう一度押された時は、後の記録を残す
-            pendingToggles.removeAll { $0 == pendingToggle }
+    await widgetItemWriteTasksLock.withLock {
+        let itemPath = "\(groupID)/\(shoppingListID)/\(itemID)"
+        let previousWriteTask = widgetItemWriteTasks[itemPath]
+        let writeTask = Task {
+            await previousWriteTask?.value
+            guard loadPendingToggles(userDefaults: userDefaults).contains(where: { $0["id"] == pendingToggleID }),
+                  await writeToFirestore() else { return }
+            updatePendingToggles(userDefaults: userDefaults) { pendingToggles in
+                pendingToggles.removeAll { $0["id"] == pendingToggleID }
+            }
         }
-    }
+        widgetItemWriteTasks[itemPath] = writeTask
+        return writeTask
+    }.value
 }

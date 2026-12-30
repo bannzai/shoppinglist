@@ -17,35 +17,37 @@ class ApplyPendingWidgetToggles {
   /// 切り替えの一覧のキー。書くのは ios/ShoppingListWidget/WidgetPendingToggle.swift。Android のウィジェットは書かない。
   static const _key = 'widget_pending_toggle';
 
+  /// 反映した切り替えの id の配列のキー。書くのはこの class だけで、ウィジェットが読んで一覧から除く。
+  static const _appliedToggleIDsKey = 'widget_applied_toggle_ids';
+
   /// 切り替えごとにグループが違い得るため、グループの ID から [GroupDatabase] を引く関数で受け取る。
   final GroupDatabase Function({required String groupID}) groupDatabase;
 
   ApplyPendingWidgetToggles({required this.groupDatabase});
 
-  /// 残っている切り替えをすべて書き込みに出し、出した分を一覧から消す。切り替え後の状態を書くため、重ねて呼んでも結果は変わらない。
+  /// まだ反映していない切り替えをすべて書き込みに出し、反映したものとして記録する。切り替え後の状態を書くため、重ねて呼んでも結果は変わらない。
   ///
   /// サーバーへの書き込みの完了は待たない。オフラインの間は完了せず、書き込みは Firestore の SDK が端末に保存して後で送るため。
-  /// 完了まで一覧に残すと、その間にアプリで変えたチェックを次の呼び出しが巻き戻す。
+  /// 完了まで記録を待つと、その間にアプリで変えたチェックを次の呼び出しが巻き戻す。
   Future<void> call() async {
-    final pendingToggles = await _load();
+    final widgetToggles = await _load();
+    final appliedToggleIDs = jsonDecode(
+      await HomeWidget.getWidgetData<String>(_appliedToggleIDsKey) ?? '[]',
+    );
+    final pendingToggles =
+        widgetToggles
+            .whereNot((toggle) => appliedToggleIDs.contains(toggle['id']))
+            .toList();
     if (pendingToggles.isEmpty) {
       return;
     }
     for (final pendingToggle in pendingToggles) {
       unawaited(_write(pendingToggle: pendingToggle));
     }
-    // 上の読み取りの後にウィジェットで押された分を消さないよう、読み直してから出した分だけを除く。
-    // 空になっても null ではなく空の配列を保存する。home_widget 0.9.4 の iOS 側は null を UserDefaults に入れようとしてアプリごと落ちる。
+    // 読んだ一覧にある id だけを保存する。ウィジェットが一覧から除いた id はもう照合に要らず、残すと増え続ける。
     await HomeWidget.saveWidgetData<String>(
-      _key,
-      jsonEncode(
-        (await _load())
-            .where(
-              (toggle) =>
-                  pendingToggles.none((applied) => mapEquals(applied, toggle)),
-            )
-            .toList(),
-      ),
+      _appliedToggleIDsKey,
+      jsonEncode([for (final toggle in widgetToggles) toggle['id']]),
     );
     debugPrint('[ApplyPendingWidgetToggles] ${pendingToggles.length}件');
   }

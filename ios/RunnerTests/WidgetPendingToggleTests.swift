@@ -10,8 +10,13 @@ class WidgetPendingToggleTests: XCTestCase {
     return UserDefaults(suiteName: suiteName)!
   }
 
-  /// アプリが読む一覧を返す。一覧が保存されていない時は nil。
+  /// アプリが読む一覧を、押すたびに変わる id を除いて返す。一覧が保存されていない時は nil。
   private func pendingToggles(userDefaults: UserDefaults) throws -> [[String: String]]? {
+    try storedToggles(userDefaults: userDefaults)?.map { $0.filter { $0.key != "id" } }
+  }
+
+  /// 保存されている一覧をそのまま返す。一覧が保存されていない時は nil。
+  private func storedToggles(userDefaults: UserDefaults) throws -> [[String: String]]? {
     try userDefaults.string(forKey: "widget_pending_toggle")
       .map { try JSONDecoder().decode([[String: String]].self, from: Data($0.utf8)) }
   }
@@ -78,9 +83,8 @@ class WidgetPendingToggleTests: XCTestCase {
     XCTAssertEqual(try pendingToggles(userDefaults: userDefaults), [record(itemID: "tea", currentStatus: "checked")])
   }
 
-  /// 書き込みの途中で拡張が止められても失わないよう、書き込みの前に記録とキャッシュの更新が済んでいる。
-  /// 途中で同じアイテムがもう一度押された時は、先の書き込みが成功しても後の記録を消さない
-  func testToggleIsRecordedBeforeWriteAndLaterToggleSurvives() async throws {
+  /// 書き込みの途中で拡張が止められても失わないよう、書き込みの前に記録とキャッシュの更新が済んでいる
+  func testToggleIsRecordedBeforeWrite() async throws {
     let userDefaults = makeUserDefaults()
     userDefaults.set(
       #"[{"id":"tea","message":"Tea","status":"unchecked","order":0},{"id":"rice","message":"Rice","status":"unchecked","order":1}]"#,
@@ -95,16 +99,70 @@ class WidgetPendingToggleTests: XCTestCase {
       itemID: "tea",
       currentStatus: "unchecked"
     ) {
-      recordedDuringWrite = try? pendingToggles(userDefaults: userDefaults)
+      recordedDuringWrite = try? self.pendingToggles(userDefaults: userDefaults)
       cachedStatusesDuringWrite = userDefaults.string(forKey: "widget_items_g1_l1")
         .flatMap { try? JSONDecoder().decode([ShoppingListItemData].self, from: Data($0.utf8)) }?
         .map(\.status)
-      await toggle(userDefaults: userDefaults, itemID: "tea", currentStatus: "checked", succeeds: false)
       return true
     }
     XCTAssertEqual(recordedDuringWrite, [record(itemID: "tea", currentStatus: "unchecked")])
     XCTAssertEqual(cachedStatusesDuringWrite, ["checked", "unchecked"])
-    XCTAssertEqual(try pendingToggles(userDefaults: userDefaults), [record(itemID: "tea", currentStatus: "checked")])
+  }
+
+  /// 書き込みの途中で同じアイテムが 2 回押された時、書き込みは重ならず、最後に押した状態だけを後から書く
+  func testWritesOfSameItemDoNotOverlapAndLastToggleIsWrittenLast() async throws {
+    let userDefaults = makeUserDefaults()
+    var writes: [String] = []
+    var laterToggles: [Task<Void, Never>] = []
+    await toggleWidgetItem(
+      userDefaults: userDefaults,
+      groupID: "g1",
+      shoppingListID: "l1",
+      itemID: "tea",
+      currentStatus: "unchecked"
+    ) {
+      for (index, currentStatus) in ["checked", "unchecked"].enumerated() {
+        laterToggles.append(Task {
+          await toggleWidgetItem(
+            userDefaults: userDefaults,
+            groupID: "g1",
+            shoppingListID: "l1",
+            itemID: "tea",
+            currentStatus: currentStatus
+          ) {
+            writes.append("later\(index)")
+            return true
+          }
+        })
+        // 押した順を固定する。書き込みが重なる実装なら、この間に後の書き込みが先に終わる
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(
+          try? self.pendingToggles(userDefaults: userDefaults),
+          [self.record(itemID: "tea", currentStatus: currentStatus)]
+        )
+      }
+      writes.append("first")
+      return true
+    }
+    for laterToggle in laterToggles {
+      await laterToggle.value
+    }
+    XCTAssertEqual(writes, ["first", "later1"])
+    XCTAssertNil(try pendingToggles(userDefaults: userDefaults))
+  }
+
+  /// アプリが反映した切り替えは、次に押した時に一覧から除き、反映していない切り替えは残す
+  func testTogglesAppliedByAppAreRemovedOnNextToggle() async throws {
+    let userDefaults = makeUserDefaults()
+    await toggle(userDefaults: userDefaults, itemID: "tea", currentStatus: "unchecked", succeeds: false)
+    let appliedToggleID = try XCTUnwrap(storedToggles(userDefaults: userDefaults)?.first?["id"])
+    await toggle(userDefaults: userDefaults, itemID: "rice", currentStatus: "unchecked", succeeds: false)
+    userDefaults.set("[\"\(appliedToggleID)\"]", forKey: "widget_applied_toggle_ids")
+    await toggle(userDefaults: userDefaults, itemID: "milk", currentStatus: "unchecked", succeeds: false)
+    XCTAssertEqual(try pendingToggles(userDefaults: userDefaults), [
+      record(itemID: "rice", currentStatus: "unchecked"),
+      record(itemID: "milk", currentStatus: "unchecked"),
+    ])
   }
 
   /// 以前の版が書いた 1 件だけの辞書が残っていても、新しい切り替えを記録できる
