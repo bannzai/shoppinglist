@@ -66,6 +66,9 @@ android {
             // Robolectric がウィジェットのレイアウトと manifest を読むために要る
             includeAndroidResources = true
             all {
+                // purchases_flutter が含む Amazon IAP の class は stackmap frame を持たず、Robolectric が
+                // manifest の receiver を作る時に JVM の検証で VerifyError になる
+                jvmArgs "-XX:-BytecodeVerificationRemote"
                 testLogging {
                     // 既定の short では例外のメッセージが出ず、CI のログから失敗の原因を読めない
                     exceptionFormat = "full"
