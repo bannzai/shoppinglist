@@ -8,7 +8,6 @@ import 'package:shoppinglist/entity/app_user.dart';
 import 'package:shoppinglist/entity/group.dart';
 import 'package:shoppinglist/entity/group_shopping_list.dart';
 import 'package:shoppinglist/features/home_widget/home_widget_sync.dart';
-import 'package:shoppinglist/features/home_widget/pending_widget_toggles.dart';
 import 'package:shoppinglist/provider/app_user.dart';
 import 'package:shoppinglist/provider/current_group_id.dart';
 import 'package:shoppinglist/provider/shopping_list.dart';
@@ -27,23 +26,10 @@ const _testUserID = 'user-1';
 /// 再現しないため、直接 build() で固定値を返す。
 class _FixedCurrentGroupID extends CurrentGroupID {
   _FixedCurrentGroupID(this._value);
-  final String? _value;
+  final String _value;
 
   @override
   String? build() => _value;
-}
-
-/// 呼ばれた回数だけを数える [ApplyPendingWidgetToggles] のフェイク。
-class _CountingApplyPendingWidgetToggles extends Fake
-    implements ApplyPendingWidgetToggles {
-  /// 呼ばれた回数。
-  int callCount = 0;
-
-  /// [callCount] を 1 増やす。Firestore と UserDefaults には触れない。
-  @override
-  Future<void> call() async {
-    callCount++;
-  }
 }
 
 /// AppEntityPrepareResolver を模した host。HomeWidgetSync がマウントされるより先に
@@ -83,28 +69,6 @@ void main() {
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
-  });
-
-  testWidgets('ウィジェットに残ったチェックを、起動時と復帰時に反映する(Issue #870)', (tester) async {
-    final applyPendingWidgetToggles = _CountingApplyPendingWidgetToggles();
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          // 反映はグループの確定を待たずに呼ばれるため、ほかの Provider を読まない null にする。
-          currentGroupIDProvider.overrideWith(() => _FixedCurrentGroupID(null)),
-          applyPendingWidgetTogglesProvider.overrideWithValue(
-            applyPendingWidgetToggles,
-          ),
-        ],
-        child: HomeWidgetSync(builder: (context) => const SizedBox.shrink()),
-      ),
-    );
-    expect(applyPendingWidgetToggles.callCount, 1);
-
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    expect(applyPendingWidgetToggles.callCount, 1);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    expect(applyPendingWidgetToggles.callCount, 2);
   });
 
   testWidgets('買い物リスト一覧が既に解決済みの状態でマウントされても初回同期される(Issue #475)', (tester) async {

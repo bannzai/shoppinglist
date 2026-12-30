@@ -33,23 +33,13 @@ struct ToggleItemIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
-        if let userDefaults = UserDefaults(suiteName: widgetAppGroupId) {
-            await toggleWidgetItem(
-                userDefaults: userDefaults,
-                groupID: groupID,
-                shoppingListID: shoppingListID,
-                itemID: itemID,
-                currentStatus: currentStatus
-            ) {
-                await toggleFirestoreItemStatus(
-                    groupID: groupID,
-                    shoppingListID: shoppingListID,
-                    itemID: itemID,
-                    currentStatus: currentStatus
-                )
-            }
-        }
-
+        // 書き込めなかった時は表示を変えない。付いたように見えたチェックがアプリに届かない状態を作らないため
+        _ = await toggleFirestoreItemStatus(
+            groupID: groupID,
+            shoppingListID: shoppingListID,
+            itemID: itemID,
+            currentStatus: currentStatus
+        )
         WidgetCenter.shared.reloadAllTimelines()
         return .result()
     }

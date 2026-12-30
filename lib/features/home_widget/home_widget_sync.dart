@@ -1,12 +1,9 @@
-import 'dart:async';
-
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shoppinglist/entity/group_shopping_list.dart';
 import 'package:shoppinglist/features/home_widget/home_widget_data_sync.dart';
-import 'package:shoppinglist/features/home_widget/pending_widget_toggles.dart';
 import 'package:shoppinglist/provider/app_user.dart';
 import 'package:shoppinglist/provider/current_group_id.dart';
 import 'package:shoppinglist/provider/current_shopping_list_id.dart';
@@ -14,22 +11,14 @@ import 'package:shoppinglist/provider/shopping_list.dart';
 import 'package:shoppinglist/provider/shopping_list_item.dart';
 import 'package:shoppinglist/provider/theme_color.dart';
 import 'package:shoppinglist/provider/user_groups.dart';
-import 'package:shoppinglist/utils/hooks/use_on_resumed.dart';
 import 'package:shoppinglist/utils/purchase/purchase.dart';
 import 'package:riverpod_annotation/experimental/scope.dart';
 
 /// RootPage の Resolver パターンに倣い、builder で子ウィジェットをラップする。
 /// 表示中グループ/リストは currentGroupIDProvider / currentShoppingListIDProvider から内部で
 /// 読み取り、ref.listen でデータ変更を検知してウィジェットストレージへ同期する。
-/// 逆向きに、ウィジェットが Firestore に書き込めなかったチェックを、起動時と復帰時に Firestore へ書き込む。
 /// 表示ツリーの深さに依存しないよう Resolver chain に置く。
-@Dependencies([
-  appUser,
-  userGroups,
-  shoppingLists,
-  textShoppingListItems,
-  applyPendingWidgetToggles,
-])
+@Dependencies([appUser, userGroups, shoppingLists, textShoppingListItems])
 class HomeWidgetSync extends HookConsumerWidget {
   final Widget Function(BuildContext context) builder;
 
@@ -40,18 +29,6 @@ class HomeWidgetSync extends HookConsumerWidget {
     // CurrentGroupResolver 配下のため groupID はこの時点で常に非null。
     // 生存中も Notifier が非nullしか入れないため、以下の早期 return は防御。
     final groupID = ref.watch(currentGroupIDProvider);
-    final applyPendingWidgetToggles = ref.watch(
-      applyPendingWidgetTogglesProvider,
-    );
-
-    // ウィジェットが Firestore に書き込めなかったチェックを、アプリの起動時と復帰時に反映する。
-    // 依存配列: const [] 。起動時の 1 回だけでよく、以降は useOnResumed が呼ぶため。
-    useEffect(() {
-      unawaited(applyPendingWidgetToggles.call());
-      return null;
-    }, const []);
-    useOnResumed(() => unawaited(applyPendingWidgetToggles.call()));
-
     if (groupID == null) {
       return builder(context);
     }

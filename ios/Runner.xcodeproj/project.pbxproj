@@ -37,11 +37,8 @@
 		D781000000000000000AB005 /* WidgetItemDocumentPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57D6B56F3DE4F4C11AC51D77 /* WidgetItemDocumentPath.swift */; };
 		D781000000000000000AB006 /* WidgetFirestore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E1F0A1C2D3E4F5A6B7C8D1 /* WidgetFirestore.swift */; };
 		D866000000000000000AB001 /* ShoppingListItemData.swift in Sources */ = {isa = PBXBuildFile; fileRef = D866000000000000000AA001 /* ShoppingListItemData.swift */; };
-		D870000000000000000AB001 /* WidgetPendingToggle.swift in Sources */ = {isa = PBXBuildFile; fileRef = D870000000000000000AA001 /* WidgetPendingToggle.swift */; };
 		D866000000000000000AB002 /* ShoppingListItemData.swift in Sources */ = {isa = PBXBuildFile; fileRef = D866000000000000000AA001 /* ShoppingListItemData.swift */; };
-		D870000000000000000AB002 /* WidgetPendingToggle.swift in Sources */ = {isa = PBXBuildFile; fileRef = D870000000000000000AA001 /* WidgetPendingToggle.swift */; };
 		D866000000000000000AB003 /* ShoppingListItemDataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D866000000000000000AA002 /* ShoppingListItemDataTests.swift */; };
-		D870000000000000000AB003 /* WidgetPendingToggleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D870000000000000000AA002 /* WidgetPendingToggleTests.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		E1F0A1B2C3D4E5F600000021 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = E1F0A1B2C3D4E5F600000011 /* FirebaseCore */; };
 		E1F0A1B2C3D4E5F600000022 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = E1F0A1B2C3D4E5F600000012 /* FirebaseAuth */; };
@@ -124,9 +121,7 @@
 		D781000000000000000AA002 /* AddShoppingListItemIntent.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AddShoppingListItemIntent.swift; sourceTree = "<group>"; };
 		D781000000000000000AA003 /* ShoppingListItemAdditionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShoppingListItemAdditionTests.swift; sourceTree = "<group>"; };
 		D866000000000000000AA001 /* ShoppingListItemData.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShoppingListItemData.swift; sourceTree = "<group>"; };
-		D870000000000000000AA001 /* WidgetPendingToggle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WidgetPendingToggle.swift; sourceTree = "<group>"; };
 		D866000000000000000AA002 /* ShoppingListItemDataTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShoppingListItemDataTests.swift; sourceTree = "<group>"; };
-		D870000000000000000AA002 /* WidgetPendingToggleTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WidgetPendingToggleTests.swift; sourceTree = "<group>"; };
 		78E0A7A72DC9AD7400C4905E /* FlutterGeneratedPluginSwiftPackage */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = FlutterGeneratedPluginSwiftPackage; path = Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -175,7 +170,6 @@
 				C7E1F0A1C2D3E4F5A6B7C8D2 /* WidgetFirestoreTests.swift */,
 				D781000000000000000AA003 /* ShoppingListItemAdditionTests.swift */,
 				D866000000000000000AA002 /* ShoppingListItemDataTests.swift */,
-				D870000000000000000AA002 /* WidgetPendingToggleTests.swift */,
 			);
 			path = RunnerTests;
 			sourceTree = "<group>";
@@ -246,7 +240,6 @@
 				57D6B56F3DE4F4C11AC51D77 /* WidgetItemDocumentPath.swift */,
 				C7E1F0A1C2D3E4F5A6B7C8D1 /* WidgetFirestore.swift */,
 				D866000000000000000AA001 /* ShoppingListItemData.swift */,
-				D870000000000000000AA001 /* WidgetPendingToggle.swift */,
 			);
 			path = ShoppingListWidget;
 			sourceTree = "<group>";
@@ -443,9 +436,7 @@
 				D781000000000000000AB002 /* ShoppingListItemAddition.swift in Sources */,
 				D781000000000000000AB004 /* ShoppingListItemAdditionTests.swift in Sources */,
 				D866000000000000000AB002 /* ShoppingListItemData.swift in Sources */,
-				D870000000000000000AB002 /* WidgetPendingToggle.swift in Sources */,
 				D866000000000000000AB003 /* ShoppingListItemDataTests.swift in Sources */,
-				D870000000000000000AB003 /* WidgetPendingToggleTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -476,7 +467,6 @@
 				FA66933CACAC6D1EF9D6E605 /* WidgetItemDocumentPath.swift in Sources */,
 				B7E1F0A1C2D3E4F5A6B7C8D1 /* WidgetFirestore.swift in Sources */,
 				D866000000000000000AB001 /* ShoppingListItemData.swift in Sources */,
-				D870000000000000000AB001 /* WidgetPendingToggle.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -35,7 +35,7 @@ func withWidgetFirestore<T>(app: FirebaseApp, operation: (Firestore) async -> T)
 /// 呼び出し元の intent が終わらない。トランザクションはサーバーに届かないとエラーを返すため、こちらで書き込む。
 func updateWidgetItemStatus(firestore: Firestore, documentPath: String, status: String) async throws {
     let options = TransactionOptions()
-    // 書き込めなかった切り替えはアプリが後で反映するため、利用者を待たせる再試行をしない
+    // 書き込めなかったことは表示で分かり、押し直せるため、利用者を待たせる再試行をしない
     options.maxAttempts = 1
     try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
         firestore.runTransaction(with: options, block: { transaction, _ in

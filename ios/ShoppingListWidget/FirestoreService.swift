@@ -98,7 +98,7 @@ func toggleFirestoreItemStatus(groupID: String, shoppingListID: String, itemID: 
     guard currentUserID() != nil,
           let app = FirebaseApp.app(),
           let documentPath = widgetItemDocumentPath(groupID: groupID, shoppingListID: shoppingListID, itemID: itemID) else { return false }
-    let newStatus = toggledItemStatus(currentStatus: currentStatus)
+    let newStatus = currentStatus == "checked" ? "unchecked" : "checked"
     return await withWidgetFirestore(app: app) { db in
         do {
             try await updateWidgetItemStatus(firestore: db, documentPath: documentPath, status: newStatus)
