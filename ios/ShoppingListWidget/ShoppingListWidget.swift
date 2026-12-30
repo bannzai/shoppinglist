@@ -83,15 +83,11 @@ struct Provider: AppIntentTimelineProvider {
             shoppingListName = userDefaults?.string(forKey: "widget_current_shopping_list_name") ?? "買い物リスト"
         }
 
-        // Firestore から直接取得
-        var items = await fetchFirestoreItems(groupID: groupID, shoppingListID: shoppingListID)
-
-        // フォールバック: Firestore 失敗時は UserDefaults から読み込み
-        if items.isEmpty {
-            items = loadItemsFromUserDefaults(groupID: groupID, shoppingListID: shoppingListID)
-        }
-
-        let content = widgetListContent(storedItems: items, showCheckedItems: showChecked)
+        let content = widgetListContent(
+            firestoreItems: await fetchFirestoreItems(groupID: groupID, shoppingListID: shoppingListID),
+            cachedItems: loadItemsFromUserDefaults(groupID: groupID, shoppingListID: shoppingListID),
+            showCheckedItems: showChecked
+        )
 
         return ShoppingListEntry(
             date: Date(),
