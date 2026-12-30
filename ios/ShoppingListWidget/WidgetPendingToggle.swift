@@ -13,12 +13,18 @@ private let widgetAppliedToggleIDsKey = "widget_applied_toggle_ids"
 /// 続けて押された切り替えは同じプロセスで重なって実行されるため、直列にしないと後の書き込みが前の 1 件を消す。
 private let widgetPendingToggleLock = NSLock()
 
-/// widgetItemWriteTasks の読み書きを直列にするロック。
-private let widgetItemWriteTasksLock = NSLock()
+/// widgetItemLastWrites の読み書きを直列にするロック。
+private let widgetItemLastWritesLock = NSLock()
 
-/// アイテムごとの、最後に始めた Firestore への書き込み。同じアイテムの書き込みが重なると、先に押した方が後から成功して
-/// 最後の状態を巻き戻すため、前の書き込みを待つのに使う。キーはグループ・買い物リスト・アイテムの ID をつないだパス。
-private var widgetItemWriteTasks: [String: Task<Void, Never>] = [:]
+/// アイテムごとの、最後に押した切り替えの id と、その Firestore への書き込み。同じアイテムの書き込みが重なると、先に押した方が
+/// 後から成功して最後の状態を巻き戻すため、前の書き込みを待つのに使う。キーはグループ・買い物リスト・アイテムの ID をつないだパス。
+/// task の値は、この切り替えか、これが飛ばされた時は前の切り替えを、このプロセスが書き込めたかどうか。
+private var widgetItemLastWrites: [String: (toggleID: String, task: Task<Bool, Never>)] = [:]
+
+/// 押す前の状態から、押した後の状態を返す。
+func toggledItemStatus(currentStatus: String?) -> String {
+    currentStatus == "checked" ? "unchecked" : "checked"
+}
 
 /// 一覧のうち、アプリがまだ反映していない切り替えを返す。
 /// 以前の版が書いた 1 件だけの辞書など、配列として読めない値は空の一覧として扱う。
@@ -58,7 +64,7 @@ func itemsWithPendingToggles(
     return items.map { item in
         guard let pendingToggle = pendingToggles.first(where: { $0["itemID"] == item.id }) else { return item }
         var toggledItem = item
-        toggledItem.status = pendingToggle["currentStatus"] == "checked" ? "unchecked" : "checked"
+        toggledItem.status = toggledItemStatus(currentStatus: pendingToggle["currentStatus"])
         return toggledItem
     }
 }
@@ -71,7 +77,7 @@ private func toggleCachedItemStatus(userDefaults: UserDefaults, groupID: String,
     guard let jsonString = userDefaults.string(forKey: key),
           var items = try? JSONDecoder().decode([ShoppingListItemData].self, from: Data(jsonString.utf8)),
           let index = items.firstIndex(where: { $0.id == itemID }) else { return }
-    items[index].status = currentStatus == "checked" ? "unchecked" : "checked"
+    items[index].status = toggledItemStatus(currentStatus: currentStatus)
     if let encoded = try? JSONEncoder().encode(items) {
         userDefaults.set(String(decoding: encoded, as: UTF8.self), forKey: key)
     }
@@ -82,6 +88,7 @@ private func toggleCachedItemStatus(userDefaults: UserDefaults, groupID: String,
 /// writeToFirestore は書き込めた時に true を返す。書き込みの途中で拡張のプロセスが止められても切り替えを失わないよう、
 /// 書き込みの前に記録し、書き込めた時に消す。同じアイテムの記録は最後に押した 1 件だけを持つ。
 /// 同じアイテムの書き込みは 1 つずつ行い、待つ間にもう一度押された切り替えと、待つ間にアプリが反映した切り替えは書き込まない。
+/// ただし前の書き込みが成功した時は、アプリが反映した最後の状態を前の状態で上書きしたかもしれないため、反映済みでも書き込む。
 func toggleWidgetItem(
     userDefaults: UserDefaults,
     groupID: String,
@@ -110,18 +117,21 @@ func toggleWidgetItem(
         itemID: itemID,
         currentStatus: currentStatus
     )
-    await widgetItemWriteTasksLock.withLock {
+    _ = await widgetItemLastWritesLock.withLock {
         let itemPath = "\(groupID)/\(shoppingListID)/\(itemID)"
-        let previousWriteTask = widgetItemWriteTasks[itemPath]
+        let previousWriteTask = widgetItemLastWrites[itemPath]?.task
         let writeTask = Task {
-            await previousWriteTask?.value
-            guard loadPendingToggles(userDefaults: userDefaults).contains(where: { $0["id"] == pendingToggleID }),
-                  await writeToFirestore() else { return }
+            let isPreviousWritten = await previousWriteTask?.value ?? false
+            let isLastToggle = widgetItemLastWritesLock.withLock { widgetItemLastWrites[itemPath]?.toggleID == pendingToggleID }
+            let isPending = loadPendingToggles(userDefaults: userDefaults).contains { $0["id"] == pendingToggleID }
+            guard isLastToggle, isPending || isPreviousWritten else { return isPreviousWritten }
+            guard await writeToFirestore() else { return false }
             updatePendingToggles(userDefaults: userDefaults) { pendingToggles in
                 pendingToggles.removeAll { $0["id"] == pendingToggleID }
             }
+            return true
         }
-        widgetItemWriteTasks[itemPath] = writeTask
+        widgetItemLastWrites[itemPath] = (toggleID: pendingToggleID, task: writeTask)
         return writeTask
     }.value
 }

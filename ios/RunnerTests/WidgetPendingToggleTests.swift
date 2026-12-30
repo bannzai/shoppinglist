@@ -165,8 +165,8 @@ class WidgetPendingToggleTests: XCTestCase {
     XCTAssertNil(try pendingToggles(userDefaults: userDefaults))
   }
 
-  /// 前の書き込みを待つ間にアプリが反映した切り替えは書き込まない。書くと、その後にアプリで変えた状態を巻き戻す
-  func testToggleAppliedByAppWhileWaitingIsNotWritten() async throws {
+  /// 前の書き込みを待つ間にアプリが 2 回目の切り替えを反映した時に、2 回目を書き込んだかを返す
+  private func isLaterToggleWrittenAfterAppApplied(firstWriteSucceeds: Bool) async throws -> Bool {
     let userDefaults = makeUserDefaults()
     var laterToggle: Task<Void, Never>?
     var isLaterToggleWritten = false
@@ -195,10 +195,41 @@ class WidgetPendingToggleTests: XCTestCase {
       if let laterToggleID = try? self.storedToggles(userDefaults: userDefaults)?.first?["id"] {
         userDefaults.set("[\"\(laterToggleID)\"]", forKey: "widget_applied_toggle_ids")
       }
-      return false
+      return firstWriteSucceeds
     }
     await laterToggle?.value
-    XCTAssertFalse(isLaterToggleWritten)
+    return isLaterToggleWritten
+  }
+
+  /// 前の書き込みが失敗した時は、アプリが反映した切り替えを書き込まない。書くと、その後にアプリで変えた状態を巻き戻す
+  func testToggleAppliedByAppWhileWaitingIsNotWritten() async throws {
+    let isWritten = try await isLaterToggleWrittenAfterAppApplied(firstWriteSucceeds: false)
+    XCTAssertFalse(isWritten)
+  }
+
+  /// 前の書き込みが成功した時は、アプリが反映した最後の状態を上書きしたかもしれないため、最後の切り替えを書き直す
+  func testLastToggleIsRewrittenWhenFirstWriteSucceedsAfterAppApplied() async throws {
+    let isWritten = try await isLaterToggleWrittenAfterAppApplied(firstWriteSucceeds: true)
+    XCTAssertTrue(isWritten)
+  }
+
+  /// チェック済みのアイテムを押すと、キャッシュと重ねた表示のどちらも未チェックになる
+  func testCheckedItemBecomesUnchecked() async throws {
+    let userDefaults = makeUserDefaults()
+    let items = [ShoppingListItemData(id: "tea", message: "Tea", status: "checked", order: 0, color: nil)]
+    userDefaults.set(String(decoding: try JSONEncoder().encode(items), as: UTF8.self), forKey: "widget_items_g1_l1")
+    await toggle(userDefaults: userDefaults, itemID: "tea", currentStatus: "checked", succeeds: false)
+    XCTAssertEqual(
+      try JSONDecoder().decode(
+        [ShoppingListItemData].self,
+        from: Data(XCTUnwrap(userDefaults.string(forKey: "widget_items_g1_l1")).utf8)
+      ).map(\.status),
+      ["unchecked"]
+    )
+    XCTAssertEqual(
+      itemsWithPendingToggles(items: items, userDefaults: userDefaults, groupID: "g1", shoppingListID: "l1").map(\.status),
+      ["unchecked"]
+    )
   }
 
   /// 同じ ID のアイテムでも、グループか買い物リストが違えば別の切り替えとして残す
@@ -241,12 +272,13 @@ class WidgetPendingToggleTests: XCTestCase {
     }
     await toggle(userDefaults: userDefaults, itemID: "tea", currentStatus: "unchecked", succeeds: false)
     /// リストに重ねた後の状態を並び順に返す
-    func statuses(shoppingListID: String) -> [String] {
-      itemsWithPendingToggles(items: items, userDefaults: userDefaults, groupID: "g1", shoppingListID: shoppingListID)
+    func statuses(groupID: String = "g1", shoppingListID: String) -> [String] {
+      itemsWithPendingToggles(items: items, userDefaults: userDefaults, groupID: groupID, shoppingListID: shoppingListID)
         .map(\.status)
     }
     XCTAssertEqual(statuses(shoppingListID: "l1"), ["checked", "unchecked"])
     XCTAssertEqual(statuses(shoppingListID: "l2"), ["unchecked", "unchecked"])
+    XCTAssertEqual(statuses(groupID: "g2", shoppingListID: "l1"), ["unchecked", "unchecked"])
     let appliedToggleID = try XCTUnwrap(storedToggles(userDefaults: userDefaults)?.first?["id"])
     userDefaults.set("[\"\(appliedToggleID)\"]", forKey: "widget_applied_toggle_ids")
     XCTAssertEqual(statuses(shoppingListID: "l1"), ["unchecked", "unchecked"])

@@ -21,6 +21,7 @@ import 'package:riverpod_annotation/experimental/scope.dart';
 /// RootPage の Resolver パターンに倣い、builder で子ウィジェットをラップする。
 /// 表示中グループ/リストは currentGroupIDProvider / currentShoppingListIDProvider から内部で
 /// 読み取り、ref.listen でデータ変更を検知してウィジェットストレージへ同期する。
+/// 逆向きに、ウィジェットが Firestore に書き込めなかったチェックを、起動時と復帰時に Firestore へ書き込む。
 /// 表示ツリーの深さに依存しないよう Resolver chain に置く。
 @Dependencies([
   appUser,
