@@ -74,6 +74,23 @@ jobs:
     - run: flutter pub get
     # gradlew と local.properties は git 管理外で、Flutter が書き出す
     - run: flutter build apk --config-only --debug
-    # この job には Firebase の Secrets を渡しておらず google-services.json が空のため、それを読むタスクを外す
-    - run: ./gradlew :app:testDebugUnitTest -x processDebugGoogleServices
+    # この job には Firebase の Secrets を渡しておらず google-services.json が空のため、ビルドが通るだけの架空の値を置く
+    - run: |
+        mkdir -p android/app/src/debug
+        cat > android/app/src/debug/google-services.json <<'JSON'
+        {
+          "project_info": { "project_number": "1", "project_id": "test" },
+          "client": [
+            {
+              "client_info": {
+                "mobilesdk_app_id": "1:1:android:1",
+                "android_client_info": { "package_name": "com.bannzai.shoppinglist.dev" }
+              },
+              "api_key": [{ "current_key": "test" }]
+            }
+          ],
+          "configuration_version": "1"
+        }
+        JSON
+    - run: ./gradlew :app:testDebugUnitTest
       working-directory: android

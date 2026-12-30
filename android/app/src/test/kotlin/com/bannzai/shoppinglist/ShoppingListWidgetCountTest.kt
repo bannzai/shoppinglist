@@ -7,10 +7,7 @@ import android.content.SharedPreferences
 import android.os.Looper
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
-import com.google.firebase.FirebaseApp
-import com.google.firebase.FirebaseOptions
 import org.junit.Assert.assertEquals
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -24,21 +21,6 @@ class ShoppingListWidgetCountTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val preferences: SharedPreferences =
         context.getSharedPreferences("HomeWidgetPreferences", Context.MODE_PRIVATE)
-
-    @Before
-    fun setUp() {
-        // google-services.json の無い環境でも、未ログインの FirebaseAuth を作れるようにする
-        if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(
-                context,
-                FirebaseOptions.Builder()
-                    .setApplicationId("1:1:android:1")
-                    .setApiKey("test")
-                    .setProjectId("test")
-                    .build()
-            )
-        }
-    }
 
     /** 表示中のリストのアイテムを保存する。widget_done_count / widget_total_count は、公開済みの版のアプリが端末に残した古い件数を表す。 */
     private fun saveWidgetData(itemsJson: String, totalCount: Int) {
