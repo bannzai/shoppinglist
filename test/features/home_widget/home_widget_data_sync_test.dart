@@ -217,20 +217,22 @@ void main() {
         ],
       );
 
-      final savedItemsJson =
-          calls
-                  .singleWhere(
-                    (c) =>
-                        c.method == 'saveWidgetData' &&
-                        c.arguments['id'] == 'widget_items_group-1_list-1',
-                  )
-                  .arguments['data']
-              as String;
-      final savedItems = jsonDecode(savedItemsJson) as List<dynamic>;
-      expect(savedItems.map((item) => item['status']), [
-        for (var index = 0; index < 6; index++) 'unchecked',
-        'checked',
-      ]);
+      expect(
+        (jsonDecode(
+                  calls
+                          .singleWhere(
+                            (c) =>
+                                c.method == 'saveWidgetData' &&
+                                c.arguments['id'] ==
+                                    'widget_items_group-1_list-1',
+                          )
+                          .arguments['data']
+                      as String,
+                )
+                as List<dynamic>)
+            .map((item) => item['status']),
+        [for (var index = 0; index < 6; index++) 'unchecked', 'checked'],
+      );
       expect(calls.any((c) => c.method == 'updateWidget'), isTrue);
     });
   });

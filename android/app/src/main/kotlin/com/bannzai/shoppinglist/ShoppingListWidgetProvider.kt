@@ -57,7 +57,7 @@ class ShoppingListWidgetProvider : HomeWidgetProvider() {
             val key = "widget_items_${groupID}_${shoppingListID}"
             val itemsJson = widgetData.getString(key, "[]") ?: "[]"
 
-            views.setTextViewText(R.id.widget_count, widgetCountText(itemsJson = itemsJson))
+            views.setTextViewText(R.id.widget_count, widgetCountText(itemsJSON = itemsJson))
             views.setTextColor(R.id.widget_count, themeColor)
 
             val textIds = arrayOf(R.id.item_text_0, R.id.item_text_1, R.id.item_text_2, R.id.item_text_3, R.id.item_text_4)
@@ -109,11 +109,10 @@ class ShoppingListWidgetProvider : HomeWidgetProvider() {
  * ウィジェットのアイテムキャッシュ (Flutter 側 home_widget_data_sync.dart が保存する、リスト全体の JSON 配列) の「済み/全体」の件数の表示を返す。
  * JSON を解析できない時は行も表示されないため、0/0 を返す。
  */
-private fun widgetCountText(itemsJson: String): String {
+private fun widgetCountText(itemsJSON: String): String {
     return try {
-        val items = org.json.JSONArray(itemsJson)
-        val doneCount = (0 until items.length()).count { items.getJSONObject(it).optString("status") == "checked" }
-        "${doneCount}/${items.length()}"
+        val items = org.json.JSONArray(itemsJSON)
+        "${(0 until items.length()).count { items.getJSONObject(it).optString("status") == "checked" }}/${items.length()}"
     } catch (e: org.json.JSONException) {
         "0/0"
     }
