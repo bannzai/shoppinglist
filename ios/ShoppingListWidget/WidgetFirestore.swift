@@ -28,3 +28,9 @@ private func widgetFirestore(app: FirebaseApp) -> Firestore {
 func withWidgetFirestore<T>(app: FirebaseApp, operation: (Firestore) async -> T) async -> T {
     await operation(widgetFirestore(app: app))
 }
+
+/// ウィジェットの行と「済み/全体」の件数の元になる、買い物リストの全アイテムを並び順に読むクエリを返す。
+/// 件数をアプリの画面と合わせるため、読む件数に上限を付けない。画面に並べる行の数は表示側 (ShoppingListWidgetView) が絞る。
+func widgetItemsQuery(firestore: Firestore, collectionPath: String) -> Query {
+    firestore.collection(collectionPath).order(by: "order", descending: false)
+}

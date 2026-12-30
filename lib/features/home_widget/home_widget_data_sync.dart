@@ -10,7 +10,11 @@ import 'package:shoppinglist/utils/config/app_identity.dart' as app_identity;
 class HomeWidgetDataSync {
   static const appGroupId = app_identity.appGroupId;
   static const iOSWidgetName = 'ShoppingListWidget';
-  static const androidWidgetName = 'ShoppingListWidgetProvider';
+
+  /// ウィジェットの provider のクラスの完全な名前。パッケージは applicationId ではなく
+  /// android/app/build.gradle の namespace で、debug ビルドでは applicationId (.dev 付き) と違う。
+  static const qualifiedAndroidWidgetName =
+      'com.bannzai.shoppinglist.ShoppingListWidgetProvider';
 
   static final _hexColorRegExp = RegExp(
     r'^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$',
@@ -83,6 +87,8 @@ class HomeWidgetDataSync {
     await updateWidget();
   }
 
+  /// 現在の買い物リストのアイテムをウィジェットストレージに同期する。
+  /// 入力用の空行 (message が空白だけ) は、アプリの画面の件数 (shoppingListItemMetrics) と同じく含めない。
   static Future<void> syncCurrentShoppingListItems({
     required String groupID,
     required String shoppingListID,
@@ -100,6 +106,7 @@ class HomeWidgetDataSync {
 
     final itemsJson =
         items
+            .where((item) => item.message.trim().isNotEmpty)
             .map(
               (item) => {
                 'id': item.id,
@@ -115,25 +122,8 @@ class HomeWidgetDataSync {
     final key = 'widget_items_${groupID}_$shoppingListID';
     await HomeWidget.saveWidgetData(key, jsonEncode(itemsJson));
 
-    // done/total を progress sliver / mono 表記用に同期する
-    // (design_handoff_shoppinglist/preview/widgets-and-micro.jsx 準拠)
-    final totalCount = items.length;
-    final doneCount =
-        items
-            .where((item) => item.status == GroupShoppingListItemStatus.checked)
-            .length;
-    final countKeyPrefix = '${groupID}_$shoppingListID';
-    await HomeWidget.saveWidgetData(
-      'widget_total_count_$countKeyPrefix',
-      totalCount,
-    );
-    await HomeWidget.saveWidgetData(
-      'widget_done_count_$countKeyPrefix',
-      doneCount,
-    );
-
     debugPrint(
-      '[HomeWidgetDataSync] syncCurrentShoppingListItems: ${items.length}件, done=$doneCount, key=$key',
+      '[HomeWidgetDataSync] syncCurrentShoppingListItems: ${itemsJson.length}件, key=$key',
     );
     await updateWidget();
   }
@@ -149,7 +139,7 @@ class HomeWidgetDataSync {
   static Future<void> updateWidget() async {
     await HomeWidget.updateWidget(
       iOSName: iOSWidgetName,
-      androidName: androidWidgetName,
+      qualifiedAndroidName: qualifiedAndroidWidgetName,
     );
     if (defaultTargetPlatform == TargetPlatform.iOS) {
       try {

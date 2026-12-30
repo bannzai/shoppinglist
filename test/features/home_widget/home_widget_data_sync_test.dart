@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shoppinglist/entity/group_shopping_list_item.dart';
 import 'package:shoppinglist/features/home_widget/home_widget_data_sync.dart';
 
 void main() {
@@ -183,6 +186,145 @@ void main() {
         isTrue,
       );
       expect(calls.any((c) => c.method == 'updateWidget'), isTrue);
+    });
+  });
+
+  group('syncCurrentShoppingListItems', () {
+    test('ウィジェットの表示行数を超えるアイテムも、状態を含めてすべて保存する', () async {
+      await HomeWidgetDataSync.syncCurrentShoppingListItems(
+        groupID: 'group-1',
+        shoppingListID: 'list-1',
+        shoppingListName: 'リスト',
+        items: [
+          for (var index = 0; index < 7; index++)
+            GroupShoppingListItem(
+              id: 'item-$index',
+              groupID: 'group-1',
+              shoppingListID: 'list-1',
+              userID: 'user-1',
+              message: '品物$index',
+              order: index,
+              status:
+                  index == 6
+                      ? GroupShoppingListItemStatus.checked
+                      : GroupShoppingListItemStatus.unchecked,
+              description: null,
+              color: null,
+              imageURL: null,
+              checkedByUserID: null,
+              lastEditedByUserID: null,
+            ),
+        ],
+      );
+
+      expect(
+        (jsonDecode(
+                  calls
+                          .singleWhere(
+                            (c) =>
+                                c.method == 'saveWidgetData' &&
+                                c.arguments['id'] ==
+                                    'widget_items_group-1_list-1',
+                          )
+                          .arguments['data']
+                      as String,
+                )
+                as List<dynamic>)
+            .map((item) => item['status']),
+        [for (var index = 0; index < 6; index++) 'unchecked', 'checked'],
+      );
+      expect(calls.any((c) => c.method == 'updateWidget'), isTrue);
+    });
+
+    test('入力用の空行だけを除き、元の並びのまま保存する', () async {
+      await HomeWidgetDataSync.syncCurrentShoppingListItems(
+        groupID: 'group-1',
+        shoppingListID: 'list-1',
+        shoppingListName: 'リスト',
+        items: [
+          for (final (index, message)
+              in ['', '牛乳', ' \u3000\n\t', ' パン ', ' '].indexed)
+            GroupShoppingListItem(
+              id: 'item-$index',
+              groupID: 'group-1',
+              shoppingListID: 'list-1',
+              userID: 'user-1',
+              message: message,
+              order: index,
+              status: GroupShoppingListItemStatus.checked,
+              description: null,
+              color: null,
+              imageURL: null,
+              checkedByUserID: null,
+              lastEditedByUserID: null,
+            ),
+        ],
+      );
+
+      expect(
+        (jsonDecode(
+                  calls
+                          .singleWhere(
+                            (c) =>
+                                c.method == 'saveWidgetData' &&
+                                c.arguments['id'] ==
+                                    'widget_items_group-1_list-1',
+                          )
+                          .arguments['data']
+                      as String,
+                )
+                as List<dynamic>)
+            .map((item) => item['message']),
+        ['牛乳', ' パン '],
+      );
+    });
+
+    test('空行だけのリストは、前の内容を残さず空の配列を保存する', () async {
+      await HomeWidgetDataSync.syncCurrentShoppingListItems(
+        groupID: 'group-1',
+        shoppingListID: 'list-1',
+        shoppingListName: 'リスト',
+        items: [
+          GroupShoppingListItem(
+            id: 'item-0',
+            groupID: 'group-1',
+            shoppingListID: 'list-1',
+            userID: 'user-1',
+            message: '',
+            order: 0,
+            status: GroupShoppingListItemStatus.unchecked,
+            description: null,
+            color: null,
+            imageURL: null,
+            checkedByUserID: null,
+            lastEditedByUserID: null,
+          ),
+        ],
+      );
+
+      expect(
+        calls
+            .singleWhere(
+              (c) =>
+                  c.method == 'saveWidgetData' &&
+                  c.arguments['id'] == 'widget_items_group-1_list-1',
+            )
+            .arguments['data'],
+        '[]',
+      );
+    });
+  });
+
+  group('updateWidget (Android の更新先)', () {
+    test('applicationId に依らない、クラスの完全な名前を渡す', () async {
+      await HomeWidgetDataSync.updateWidget();
+
+      expect(
+        calls
+            .singleWhere((c) => c.method == 'updateWidget')
+            .arguments['qualifiedAndroidName'],
+        'com.bannzai.shoppinglist.ShoppingListWidgetProvider',
+      );
     });
   });
 

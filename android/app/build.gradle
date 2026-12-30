@@ -61,6 +61,22 @@ android {
         manifestPlaceholders["ADMOB_APP_ID"] = "ca-app-pub-9127772965271297~5311886092"
     }
 
+    testOptions {
+        unitTests {
+            // Robolectric がウィジェットのレイアウトと manifest を読むために要る
+            includeAndroidResources = true
+            all {
+                // purchases_flutter が含む Amazon IAP の class は stackmap frame を持たず、Robolectric が
+                // manifest の receiver を作る時に JVM の検証で VerifyError になる
+                jvmArgs "-XX:+UnlockDiagnosticVMOptions", "-XX:-BytecodeVerificationRemote"
+                testLogging {
+                    // 既定の short では例外のメッセージが出ず、CI のログから失敗の原因を読めない
+                    exceptionFormat = "full"
+                }
+            }
+        }
+    }
+
     signingConfigs {
         release {
             // key.properties が存在する場合（= CI で Secrets から復元済み）のみ実値をセットする。
@@ -102,6 +118,8 @@ dependencies {
     testImplementation "junit:junit:4.13.2"
     // JVM の単体テストでは android.jar の org.json がスタブで例外を投げるため、実装を足す
     testImplementation "org.json:json:20260814"
+    testImplementation "org.robolectric:robolectric:4.18.1"
+    testImplementation "androidx.test:core:1.7.0"
 }
 
 flutter {
