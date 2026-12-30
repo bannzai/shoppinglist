@@ -32,6 +32,12 @@ iOS/Android のホームウィジェット（`ShoppingListWidget`）が参照す
 - `widget_current_shopping_list_id` / `widget_current_shopping_list_name`
 - `widget_items_{groupID}_{shoppingListID}`（入力用の空行を除いた、リスト全体のアイテムのJSON配列。ウィジェットの「済み/全体」の件数は、iOS/Android ともこの配列から数える）
 
+## ウィジェットのチェックの反映（iOS、Issue #870）
+iOS のウィジェットは押されたチェックを自分で Firestore に書き込む。書き込めなかった分は
+`widget_pending_toggle` に残り、`ApplyPendingWidgetToggles`（`pending_widget_toggles.dart`）が
+アプリの起動時と復帰時に Firestore へ書き込む。
+記録の形式と書く側の決まりは `ios/ShoppingListWidget/WidgetPendingToggle.swift` のコメントが正。
+
 ## ウィジェット再描画（Issue #475 Root Cause 2）
 `home_widget` の `updateWidget()` は iOS で `WidgetCenter.reloadTimelines(ofKind:)` しか呼ばず、
 正しい kind を渡しても既に追加済みのウィジェットが再描画されないことがある。
