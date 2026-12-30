@@ -28,3 +28,30 @@ private func widgetFirestore(app: FirebaseApp) -> Firestore {
 func withWidgetFirestore<T>(app: FirebaseApp, operation: (Firestore) async -> T) async -> T {
     await operation(widgetFirestore(app: app))
 }
+
+/// documentPath のアイテムの状態を status にする。文書が無い時とオフラインの時は、書き込まずにエラーを投げる。
+///
+/// 通常の書き込みは、オフラインの間は完了もエラーも返さず ( https://github.com/firebase/firebase-ios-sdk/blob/12.19.3/Firestore/Source/Public/FirebaseFirestore/FIRDocumentReference.h )、
+/// 呼び出し元の intent が終わらない。トランザクションはサーバーに届かないとエラーを返すため、こちらで書き込む。
+func updateWidgetItemStatus(firestore: Firestore, documentPath: String, status: String) async throws {
+    let options = TransactionOptions()
+    // 書き込めなかった切り替えはアプリが後で反映するため、利用者を待たせる再試行をしない
+    options.maxAttempts = 1
+    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+        firestore.runTransaction(with: options, block: { transaction, _ in
+            // updateData は文書が無ければ失敗するため、存在しないアイテム文書を作らない
+            transaction.updateData([
+                "status": status,
+                "updatedDateTime": FieldValue.serverTimestamp(),
+                "serverUpdatedDateTime": FieldValue.serverTimestamp()
+            ], forDocument: firestore.document(documentPath))
+            return nil
+        }, completion: { _, error in
+            if let error {
+                continuation.resume(throwing: error)
+            } else {
+                continuation.resume()
+            }
+        })
+    }
+}

@@ -74,4 +74,31 @@ class WidgetFirestoreTests: XCTestCase {
       firestoreDirectory.path
     )
   }
+
+  /// サーバーに届かない時に、アイテムの状態の書き込みが終わらないままにならず、エラーで返ること。
+  /// 返らないと intent が終わらず、ウィジェットの表示も更新されない
+  func testStatusUpdateFailsInsteadOfHangingWhenServerIsUnreachable() async {
+    let app = makeFirebaseApp(name: "widget-unreachable-\(UUID().uuidString)")
+    let settings = FirestoreSettings()
+    // 待ち受けの無いポートに向け、サーバーに届かない状態にする
+    settings.host = "127.0.0.1:1"
+    settings.isSSLEnabled = false
+    settings.cacheSettings = MemoryCacheSettings()
+    Firestore.firestore(app: app).settings = settings
+
+    let finished = expectation(description: "書き込みがエラーで返る")
+    let update = Task {
+      await withWidgetFirestore(app: app) { firestore in
+        do {
+          try await updateWidgetItemStatus(firestore: firestore, documentPath: "items/tea", status: "checked")
+          XCTFail("サーバーに届かないのに書き込みが成功した")
+        } catch {
+          finished.fulfill()
+        }
+      }
+    }
+    // SDK がオフラインと判断するまでの 10 秒 (Firestore/core/src/remote/online_state_tracker.cc の kOnlineStateTimeout) に余裕を足した値
+    await fulfillment(of: [finished], timeout: 20)
+    update.cancel()
+  }
 }
