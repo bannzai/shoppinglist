@@ -88,19 +88,21 @@ class WidgetFirestoreTests: XCTestCase {
   /// statuses のアイテムを持つリストを、ウィジェットのクエリでローカルキャッシュから読む
   private func queriedItems(statuses: [String]) async throws -> [(id: String, status: String?)] {
     let collectionPath = try XCTUnwrap(widgetItemsCollectionPath(groupID: "group", shoppingListID: "list"))
-    let app = makeFirebaseApp(name: "widget-items-\(UUID().uuidString)")
-    let result: Result<[(id: String, status: String?)], Error> = await withWidgetFirestore(app: app) { firestore in
+    return try await withWidgetFirestore(
+      app: makeFirebaseApp(name: "widget-items-\(UUID().uuidString)")
+    ) { firestore -> Result<[(id: String, status: String?)], Error> in
       do {
         try await firestore.disableNetwork()
         writeItems(firestore: firestore, collectionPath: collectionPath, statuses: statuses)
-        let snapshot = try await widgetItemsQuery(firestore: firestore, collectionPath: collectionPath)
-          .getDocuments(source: .cache)
-        return .success(snapshot.documents.map { (id: $0.documentID, status: $0.data()["status"] as? String) })
+        return .success(
+          try await widgetItemsQuery(firestore: firestore, collectionPath: collectionPath)
+            .getDocuments(source: .cache)
+            .documents.map { (id: $0.documentID, status: $0.data()["status"] as? String) }
+        )
       } catch {
         return .failure(error)
       }
-    }
-    return try result.get()
+    }.get()
   }
 
   /// 25 品のうち 5 品が完了済みのリストで、件数の元になるアイテムが 25 件とも読めること (アプリの画面の「5/25」と同じ)
