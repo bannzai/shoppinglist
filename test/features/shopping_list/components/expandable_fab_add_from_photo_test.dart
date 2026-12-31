@@ -34,6 +34,7 @@ const _functionsChannel = BasicMessageChannel<Object?>(
 
 /// Crashlytics に送る代わりに、記録しようとしたエラーを溜める。
 class _FakeErrorLogger extends ErrorLogger {
+  /// [recordError] に渡されたエラー。渡された順に並ぶ。
   final errors = <Object?>[];
 
   @override
@@ -92,9 +93,10 @@ void main() {
     messenger.setMockDecodedMessageHandler<Object?>(_functionsChannel, (
       message,
     ) async {
-      final arguments = (message! as List<Object?>).single! as Map;
       requests.add((
-        parameters: arguments['parameters'] as Map<Object?, Object?>,
+        parameters:
+            ((message! as List<Object?>).single! as Map)['parameters']
+                as Map<Object?, Object?>,
         type: processingType(tester),
       ));
       return [responses[requests.length - 1]];

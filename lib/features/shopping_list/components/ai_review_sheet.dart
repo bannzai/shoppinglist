@@ -65,6 +65,9 @@ Future<List<AIShoppingListCandidate>?> showAIReviewSheet({
   );
 }
 
+/// シートを広げられる最大の高さ (画面に対する比率)。
+const _maxChildSize = 0.92;
+
 class _AIReviewSheet extends StatefulWidget {
   final List<String> rawNames;
 
@@ -164,10 +167,10 @@ class _AIReviewSheetState extends State<_AIReviewSheet> {
       ),
       child: DraggableScrollableSheet(
         // 写真がある時は、文字が読める大きさの写真と候補を同時に見せるため、
-        // 最初から maxChildSize まで開く。
-        initialChildSize: widget.sourcePhotos.isEmpty ? 0.6 : 0.92,
+        // 最初から最大の高さで開く。
+        initialChildSize: widget.sourcePhotos.isEmpty ? 0.6 : _maxChildSize,
         minChildSize: 0.3,
-        maxChildSize: 0.92,
+        maxChildSize: _maxChildSize,
         expand: false,
         builder: (sheetContext, scrollController) {
           return Column(

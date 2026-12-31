@@ -179,7 +179,7 @@ void main() {
     testWidgets('上限の5枚を選択した順に並べる', (tester) async {
       await pumpSheet(tester, const ['りんご'], sourcePhotos: photos);
 
-      expect(shownPhotoPaths(tester), [for (final p in photos) p.path]);
+      expect(shownPhotoPaths(tester), [for (final photo in photos) photo.path]);
     });
 
     testWidgets('候補が空でも写真を表示する', (tester) async {

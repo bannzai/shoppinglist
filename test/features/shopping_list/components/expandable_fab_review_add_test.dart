@@ -147,10 +147,12 @@ void main() {
 
   group('reviewRecognizedPhotos（Issue #885）', () {
     /// 写真 0.png・1.png の [recognizePhotos] の結果を review sheet にかける。
-    /// [failedPath] の写真だけ読み取りに失敗させる。
+    /// [failedPath] の写真だけ読み取りに失敗させ (null なら全部成功)、
+    /// 成功した写真からは [itemNames] を返す。
     Future<void> pumpRecognizedPhotos(
       WidgetTester tester, {
-      required String failedPath,
+      required String? failedPath,
+      required List<String> itemNames,
     }) async {
       final result = await recognizePhotos(
         photos: [File('0.png'), File('1.png')],
@@ -158,7 +160,7 @@ void main() {
           if (file.path == failedPath) {
             throw Exception('limit');
           }
-          return ['りんご', 'バナナ'];
+          return itemNames;
         },
       );
       await tester.pumpWidget(
@@ -202,7 +204,11 @@ void main() {
     }
 
     testWidgets('途中で失敗すると、成功した写真と既存に無い候補だけを出し、失敗を知らせる', (tester) async {
-      await pumpRecognizedPhotos(tester, failedPath: '1.png');
+      await pumpRecognizedPhotos(
+        tester,
+        failedPath: '1.png',
+        itemNames: ['りんご', 'バナナ'],
+      );
 
       expect(
         [
@@ -216,11 +222,38 @@ void main() {
     });
 
     testWidgets('最初の写真で失敗すると、失敗だけを知らせて review sheet を開かない', (tester) async {
-      await pumpRecognizedPhotos(tester, failedPath: '0.png');
+      await pumpRecognizedPhotos(
+        tester,
+        failedPath: '0.png',
+        itemNames: ['りんご', 'バナナ'],
+      );
 
       expect(find.byType(SnackBar), findsOneWidget);
       expect(find.byType(BottomSheet), findsNothing);
     });
+
+    for (final (description, itemNames) in const [
+      ('読み取れた候補が無い', <String>[]),
+      ('候補がすべて既存アイテムと重なる', ['りんご']),
+    ]) {
+      testWidgets('$description時も、写真を review sheet に出す', (tester) async {
+        await pumpRecognizedPhotos(
+          tester,
+          failedPath: null,
+          itemNames: itemNames,
+        );
+
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.byType(Image),
+          ),
+          findsNWidgets(2),
+        );
+        expect(find.byType(CheckboxListTile), findsNothing);
+        expect(find.byType(SnackBar), findsNothing);
+      });
+    }
   });
 
   group('recognizePhotos', () {
