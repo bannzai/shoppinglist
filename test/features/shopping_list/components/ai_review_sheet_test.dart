@@ -289,10 +289,16 @@ void main() {
       expect(find.byIcon(Icons.broken_image), findsOneWidget);
       expect(find.byType(CheckboxListTile), findsOneWidget);
 
-      await tester.tap(find.byIcon(Icons.broken_image));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
+      await tester.runAsync(() async {
+        await tester.tap(find.byIcon(Icons.broken_image));
+        // 拡大表示を組み立てて読み込みを始めてから、失敗が届くのを待つ。
+        await tester.pump();
+        await precacheImage(
+          tester.widget<Image>(find.byType(Image).last).image,
+          tester.element(find.byType(Image).last),
+          onError: (_, _) {},
+        );
+      });
       await tester.pumpAndSettle();
 
       expect(
