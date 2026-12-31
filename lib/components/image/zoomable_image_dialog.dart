@@ -16,7 +16,7 @@ Future<void> showZoomableImageDialog({
           insetPadding: const EdgeInsets.all(16),
           child: InteractiveViewer(
             // メモの小さい文字まで拡大できるよう、既定の 2.5 倍より広げる。
-            maxScale: 5,
+            scaleEnabled: false,
             child: imageBuilder(
               width: double.infinity,
               // 縦長の手書きメモ写真も全体が収まるよう画面高の6割を確保する。
