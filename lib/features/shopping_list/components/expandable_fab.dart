@@ -419,45 +419,35 @@ class ExpandableFab extends HookConsumerWidget {
     required String? currentUserID,
   }) async {
     aiProcessingNotifier.start(AIProcessingType.image);
-    final rawItems = <String>[];
-    final recognizedPhotos = <File>[];
-    Object? generationError;
-    StackTrace? generationStackTrace;
+    final PhotoRecognitionResult result;
     try {
-      // pickMultiImage(limit:) はプラットフォームによって上限が効かないことが
-      // あるため、元画像の保存上限（5枚）にクライアント側でも絞る。
-      for (final photo in photos.take(maxShoppingListSourceImageCount)) {
-        try {
-          final file = File(photo.path);
-          final base64Image = await base64CompressImage(file);
-          // 生成に使った元画像はサーバー側で買い物リストに保存される（Issue #530）。
-          rawItems.addAll(
-            await functions.generateShoppingListItemsFromImage(
+      result = await recognizePhotos(
+        // pickMultiImage(limit:) はプラットフォームによって上限が効かないことが
+        // あるため、元画像の保存上限（5枚）にクライアント側でも絞る。
+        photos: [
+          for (final photo in photos.take(maxShoppingListSourceImageCount))
+            File(photo.path),
+        ],
+        // 生成に使った元画像はサーバー側で買い物リストに保存される（Issue #530）。
+        generateItems:
+            (file) async => functions.generateShoppingListItemsFromImage(
               mimeType: mimeType(file),
-              base64Image: base64Image,
+              base64Image: await base64CompressImage(file),
               groupID: groupID,
               shoppingListID: shoppingListID,
             ),
-          );
-          recognizedPhotos.add(file);
-        } catch (e, st) {
-          // 月次利用回数の上限など、1枚目の失敗理由は残りの枚数でも解消しない
-          // ことが多いため、以降の生成は打ち切って利用回数の消費を止める。
-          generationError = e;
-          generationStackTrace = st;
-          break;
-        }
-      }
+      );
     } finally {
       aiProcessingNotifier.end();
     }
     if (!context.mounted) {
       return;
     }
-    if (generationError != null) {
-      showErrorSnackBar(context, generationError, generationStackTrace);
+    final error = result.error;
+    if (error != null) {
+      showErrorSnackBar(context, error, result.stackTrace);
       // 失敗前の画像から抽出済みの候補が1件もなければ review sheet は開かない。
-      if (rawItems.isEmpty) {
+      if (result.itemNames.isEmpty) {
         return;
       }
     }
@@ -471,10 +461,10 @@ class ExpandableFab extends HookConsumerWidget {
       userID: currentUserID!,
       shoppingListItems: shoppingListItems,
       candidateNames:
-          rawItems
+          result.itemNames
               .where((e) => !shoppingListItems.any((item) => item.message == e))
               .toList(),
-      sourcePhotos: recognizedPhotos,
+      sourcePhotos: result.recognizedPhotos,
       source: 'image',
     );
   }
@@ -554,6 +544,50 @@ class ExpandableFab extends HookConsumerWidget {
       );
     }
   }
+}
+
+/// [recognizePhotos] の結果。
+///
+/// - `itemNames`: 読み取れたアイテム名。写真の順に並ぶ
+/// - `recognizedPhotos`: 読み取りに成功した写真。アイテム名が 0 件だった写真を含む
+/// - `error` / `stackTrace`: 読み取りを打ち切った失敗。すべて成功した時は null
+typedef PhotoRecognitionResult =
+    ({
+      List<String> itemNames,
+      List<File> recognizedPhotos,
+      Object? error,
+      StackTrace? stackTrace,
+    });
+
+/// [photos] を順に [generateItems] に渡してアイテム名を読み取る。
+/// 途中で失敗した時は、残りを読み取らずに、それまでの結果と失敗を返す。
+Future<PhotoRecognitionResult> recognizePhotos({
+  required List<File> photos,
+  required Future<List<String>> Function(File file) generateItems,
+}) async {
+  final itemNames = <String>[];
+  final recognizedPhotos = <File>[];
+  for (final photo in photos) {
+    try {
+      itemNames.addAll(await generateItems(photo));
+      recognizedPhotos.add(photo);
+    } catch (e, st) {
+      // 月次利用回数の上限など、1枚目の失敗理由は残りの枚数でも解消しない
+      // ことが多いため、以降の生成は打ち切って利用回数の消費を止める。
+      return (
+        itemNames: itemNames,
+        recognizedPhotos: recognizedPhotos,
+        error: e,
+        stackTrace: st,
+      );
+    }
+  }
+  return (
+    itemNames: itemNames,
+    recognizedPhotos: recognizedPhotos,
+    error: null,
+    stackTrace: null,
+  );
 }
 
 /// AI 抽出候補を review sheet（プレビュー）にかけ、確定した選択分をリストへ追加する。

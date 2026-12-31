@@ -155,7 +155,8 @@ void main() {
     testWidgets('写真が無い時は写真の領域を出さない', (tester) async {
       await pumpSheet(tester, const ['りんご']);
 
-      expect(find.byType(Image), findsNothing);
+      // 写真を横に並べるスクロール領域ごと出さず、候補の上に空きを作らない。
+      expect(find.byType(SingleChildScrollView), findsNothing);
     });
 
     testWidgets('写真を候補の上に、候補と同時に表示する', (tester) async {

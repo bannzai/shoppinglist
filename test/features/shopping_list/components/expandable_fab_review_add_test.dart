@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shoppinglist/entity/group_shopping_list_item.dart';
@@ -51,6 +53,7 @@ void main() {
     WidgetTester tester, {
     required _RecordingAddShoppingListItem addShoppingListItem,
     required ValueNotifier<bool> showLauncher,
+    List<File> sourcePhotos = const [], // 写真を使わないテストが大半のため空にする。
   }) async {
     await tester.pumpWidget(
       localizedTestApp(
@@ -74,7 +77,7 @@ void main() {
                               userID: 'test-user',
                               shoppingListItems: const [],
                               candidateNames: const ['りんご', 'バナナ'],
-                              sourcePhotos: const [],
+                              sourcePhotos: sourcePhotos,
                               source: 'test',
                             ),
                         child: const Text('open'),
@@ -129,6 +132,67 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(addShoppingListItem.addedMessages, ['りんご', 'バナナ']);
+  });
+
+  testWidgets('渡した写真が review sheet に表示される（Issue #885）', (tester) async {
+    await pumpHost(
+      tester,
+      addShoppingListItem: _RecordingAddShoppingListItem(),
+      showLauncher: ValueNotifier(true),
+      sourcePhotos: [File('memo.png')],
+    );
+
+    expect(find.byType(Image), findsOneWidget);
+  });
+
+  group('recognizePhotos', () {
+    final photos = [File('0.png'), File('1.png'), File('2.png')];
+
+    test('すべて成功すると、全部の写真とアイテム名を写真の順に返す', () async {
+      final result = await recognizePhotos(
+        photos: photos,
+        generateItems:
+            (file) async => switch (file.path) {
+              '0.png' => ['りんご', 'バナナ'],
+              '1.png' => <String>[],
+              _ => ['牛乳'],
+            },
+      );
+
+      expect(result.itemNames, ['りんご', 'バナナ', '牛乳']);
+      expect(result.recognizedPhotos, photos);
+      expect(result.error, isNull);
+    });
+
+    test('途中で失敗すると残りを読み取らず、成功した写真だけを返す', () async {
+      final requestedPaths = <String>[];
+      final result = await recognizePhotos(
+        photos: photos,
+        generateItems: (file) async {
+          requestedPaths.add(file.path);
+          if (file.path == '1.png') {
+            throw Exception('limit');
+          }
+          return ['りんご'];
+        },
+      );
+
+      expect(requestedPaths, ['0.png', '1.png']);
+      expect(result.itemNames, ['りんご']);
+      expect(result.recognizedPhotos, [photos[0]]);
+      expect(result.error, isException);
+    });
+
+    test('写真が無い時は空の結果を返す', () async {
+      final result = await recognizePhotos(
+        photos: const [],
+        generateItems: (_) async => ['りんご'],
+      );
+
+      expect(result.itemNames, isEmpty);
+      expect(result.recognizedPhotos, isEmpty);
+      expect(result.error, isNull);
+    });
   });
 
   testWidgets('review sheet をキャンセルすると何も追加されない', (tester) async {
