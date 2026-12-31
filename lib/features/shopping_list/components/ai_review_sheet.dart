@@ -66,6 +66,7 @@ Future<List<AIShoppingListCandidate>?> showAIReviewSheet({
 }
 
 /// シートを広げられる最大の高さ (画面に対する比率)。
+/// 候補と写真をできるだけ広く見せつつ、外側のタップで閉じられるよう上に後ろの画面を少し残す。
 const _maxChildSize = 0.92;
 
 class _AIReviewSheet extends StatefulWidget {

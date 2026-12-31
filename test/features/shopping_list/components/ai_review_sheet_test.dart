@@ -221,6 +221,36 @@ void main() {
         photos[1].path,
       );
 
+      final center = tester.getCenter(find.byType(InteractiveViewer));
+      final leftFinger = await tester.startGesture(
+        center - const Offset(20, 0),
+      );
+      final rightFinger = await tester.startGesture(
+        center + const Offset(20, 0),
+      );
+      // 1 回目の移動でピンチと認識され、2 回目からの開き具合が倍率になる。
+      for (final distance in const [40.0, 300.0]) {
+        await leftFinger.moveTo(center - Offset(distance, 0));
+        await rightFinger.moveTo(center + Offset(distance, 0));
+        await tester.pump();
+      }
+      await leftFinger.up();
+      await rightFinger.up();
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widget<Transform>(
+              find.descendant(
+                of: find.byType(InteractiveViewer),
+                matching: find.byType(Transform),
+              ),
+            )
+            .transform
+            .getMaxScaleOnAxis(),
+        closeTo(5, 0.001),
+      );
+
       await tester.tapAt(const Offset(5, 5));
       await tester.pumpAndSettle();
 
