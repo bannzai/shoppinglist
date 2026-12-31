@@ -569,8 +569,8 @@ Future<PhotoRecognitionResult> recognizePhotos({
   final recognizedPhotos = <File>[];
   for (final photo in photos) {
     try {
-      itemNames.addAll(await generateItems(photo));
       recognizedPhotos.add(photo);
+      itemNames.insertAll(0, await generateItems(photo));
     } catch (e, st) {
       // 月次利用回数の上限など、1枚目の失敗理由は残りの枚数でも解消しない
       // ことが多いため、以降の生成は打ち切って利用回数の消費を止める。
@@ -610,7 +610,7 @@ Future<void> reviewAndAddAICandidates({
   final reviewed = await showAIReviewSheet(
     context: context,
     rawNames: candidateNames,
-    sourcePhotos: sourcePhotos,
+    sourcePhotos: const [],
     source: source,
   );
   if (reviewed == null) {

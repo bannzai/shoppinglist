@@ -229,17 +229,6 @@ class _AIReviewSheetState extends State<_AIReviewSheet> {
                 ),
               ),
               Divider(height: 0.5, thickness: 0.5, color: neutral.divider),
-              if (widget.sourcePhotos.isNotEmpty) ...[
-                // 固定の高さにせず候補リストと等分する。キーボード表示中や小さい端末でも
-                // 写真と候補の両方が残る。
-                Expanded(
-                  child: _SourcePhotos(
-                    sourcePhotos: widget.sourcePhotos,
-                    source: widget.source,
-                  ),
-                ),
-                Divider(height: 0.5, thickness: 0.5, color: neutral.divider),
-              ],
               Expanded(
                 child:
                     _candidates.isEmpty
@@ -292,6 +281,18 @@ class _AIReviewSheetState extends State<_AIReviewSheet> {
                           },
                         ),
               ),
+              if (_candidates.isNotEmpty) ...[
+                // 固定の高さにせず候補リストと等分する。キーボード表示中や小さい端末でも
+                // 写真と候補の両方が残る。
+                SizedBox(
+                  height: 200,
+                  child: _SourcePhotos(
+                    sourcePhotos: widget.sourcePhotos.reversed.toList(),
+                    source: widget.source,
+                  ),
+                ),
+                Divider(height: 0.5, thickness: 0.5, color: neutral.divider),
+              ],
               SafeArea(
                 top: false,
                 child: Padding(
