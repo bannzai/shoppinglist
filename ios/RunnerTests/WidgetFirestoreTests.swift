@@ -99,7 +99,7 @@ class WidgetFirestoreTests: XCTestCase {
         }
       }
     }
-    // SDK がオフラインと判断するまでの 10 秒 (Firestore/core/src/remote/online_state_tracker.cc の kOnlineStateTimeout) に余裕を足した値
+    // 実測ではトランザクションは 0.02 秒でエラーになり、通常の updateData は 20 秒待っても返らなかった (iOS Simulator)
     await fulfillment(of: [finished], timeout: 20)
     update.cancel()
   }
