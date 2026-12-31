@@ -2,13 +2,15 @@ import FirebaseCore
 import FirebaseFirestore
 import XCTest
 
-/// ウィジェット拡張の `withWidgetFirestore` が、同じプロセスで重なる呼び出しと LevelDB のロックで落ちないことのテスト
+/// ウィジェット拡張の `withWidgetFirestore` が、同じプロセスで重なる呼び出しと LevelDB のロックで落ちないことと、
+/// `updateWidgetItemStatus` がサーバーに届かない時にエラーで終わることのテスト
 class WidgetFirestoreTests: XCTestCase {
 
   /// テストごとに別の名前で FirebaseApp を作る。Firestore のインスタンスとローカルキャッシュのディレクトリは app 名ごとに分かれるため、
   /// テスト間・ホストアプリの既定 app と状態を共有しない。
   private func makeFirebaseApp(name: String) -> FirebaseApp {
-    // ネットワークに出ない (`source: .cache` だけを使う) ため、形式だけ満たす架空の値にしている。
+    // 本物の Firebase プロジェクトにはつながない (ローカルキャッシュだけを読むか、端末の中の待ち受けの無いポートに向ける) ため、
+    // 形式だけ満たす架空の値にしている。
     // テストのホストアプリ (Runner) が FirebaseAuth・FirebaseInstallations をリンクしており、configure の時点で両者が
     // API キーの有無と形式 (`A` で始まる 39 文字。FIRInstallations の validateAPIKey) を検査して落ちるため、API キーも入れる
     let options = FirebaseOptions(googleAppID: "1:1234567890:ios:0123456789abcdef", gcmSenderID: "1234567890")
@@ -73,6 +75,33 @@ class WidgetFirestoreTests: XCTestCase {
       [],
       firestoreDirectory.path
     )
+  }
+
+  /// サーバーに届かない時に、アイテムの状態の書き込みが終わらないままにならず、エラーで返ること。
+  /// 返らないと intent が終わらず、ウィジェットの表示も更新されない
+  func testStatusUpdateFailsInsteadOfHangingWhenServerIsUnreachable() async {
+    let app = makeFirebaseApp(name: "widget-unreachable-\(UUID().uuidString)")
+    let settings = FirestoreSettings()
+    // 待ち受けの無いポートに向け、サーバーに届かない状態にする
+    settings.host = "127.0.0.1:1"
+    settings.isSSLEnabled = false
+    settings.cacheSettings = MemoryCacheSettings()
+    Firestore.firestore(app: app).settings = settings
+
+    let finished = expectation(description: "書き込みがエラーで返る")
+    let update = Task {
+      await withWidgetFirestore(app: app) { firestore in
+        do {
+          try await updateWidgetItemStatus(firestore: firestore, documentPath: "items/tea", status: "checked")
+          XCTFail("サーバーに届かないのに書き込みが成功した")
+        } catch {
+          finished.fulfill()
+        }
+      }
+    }
+    // 実測ではトランザクションは 0.02 秒でエラーになり、通常の updateData は 20 秒待っても返らなかった (iOS Simulator)
+    await fulfillment(of: [finished], timeout: 20)
+    update.cancel()
   }
 
   /// アイテムを並び順と逆の順に書き込む。オフラインでは書き込みの完了が返らないため待たない。

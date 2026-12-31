@@ -3,8 +3,27 @@ import FirebaseCore
 import FirebaseFirestore
 import Foundation
 
+/// 共有 Keychain の利用者の読み直しを直列にするロック。timeline の取得とトグルの intent は同じプロセスで重なって呼ぶため。
+private let widgetCurrentUserLock = NSLock()
+
+/// アプリでサインイン中の利用者の uid を返す。サインインしていない時は nil。
+///
+/// Firebase Auth が共有 Keychain から利用者を読むのは useUserAccessGroup を呼んだ時だけ
+/// ( https://github.com/firebase/firebase-ios-sdk/blob/12.19.3/FirebaseAuth/Sources/Swift/Auth/Auth.swift#L1483-L1493 )で、
+/// 拡張のプロセスが動いている間にアプリでサインイン・サインアウトしても currentUser は変わらない。そのため、Keychain の利用者と違う時に読み直す。
+/// Keychain を読めなかった時は、直前に読めた利用者の uid を返す。
 private func currentUserID() -> String? {
-    Auth.auth().currentUser?.uid
+    widgetCurrentUserLock.lock()
+    defer { widgetCurrentUserLock.unlock() }
+    let auth = Auth.auth()
+    do {
+        if try auth.getStoredUser(forAccessGroup: widgetKeychainAccessGroup)?.uid != auth.currentUser?.uid {
+            try auth.useUserAccessGroup(widgetKeychainAccessGroup)
+        }
+    } catch {
+        print("[FirestoreService] stored user reload failed: \(error)")
+    }
+    return auth.currentUser?.uid
 }
 
 /// ユーザーが所属するグループの買い物リスト一覧を取得
@@ -75,7 +94,7 @@ func fetchFirestoreItems(groupID: String, shoppingListID: String) async -> [Shop
 }
 
 /// アイテムのステータスを切り替え。groupID・shoppingListID はアイテムを取得したリストの ID を渡す。
-/// ID が不正な時と文書が存在しない時は書き込まず false を返す。
+/// 書き込めた時に true を返す。ID が不正な時・サインインしていない時・文書が存在しない時・オフラインの時は false を返す。
 func toggleFirestoreItemStatus(groupID: String, shoppingListID: String, itemID: String, currentStatus: String) async -> Bool {
     guard currentUserID() != nil,
           let app = FirebaseApp.app(),
@@ -83,14 +102,7 @@ func toggleFirestoreItemStatus(groupID: String, shoppingListID: String, itemID: 
     let newStatus = currentStatus == "checked" ? "unchecked" : "checked"
     return await withWidgetFirestore(app: app) { db in
         do {
-            // updateData は文書が無ければ失敗するため、存在しないアイテム文書を作らない
-            try await db
-                .document(documentPath)
-                .updateData([
-                    "status": newStatus,
-                    "updatedDateTime": FieldValue.serverTimestamp(),
-                    "serverUpdatedDateTime": FieldValue.serverTimestamp()
-                ])
+            try await updateWidgetItemStatus(firestore: db, documentPath: documentPath, status: newStatus)
             return true
         } catch {
             return false
