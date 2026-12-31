@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shoppinglist/features/previews/preview_app.dart';
 import 'package:shoppinglist/features/previews/previews_page.dart';
+import 'package:shoppinglist/l10n/l10n.dart';
 import 'package:shoppinglist/style/tokens.dart';
 
 void main() {
@@ -47,5 +48,17 @@ void main() {
       );
       expect(find.text(entry), findsOneWidget);
     }
+  });
+
+  testWidgets('PreviewApp はローカライズ文字列を使う画面を表示できる', (tester) async {
+    await tester.pumpWidget(const ProviderScope(child: PreviewApp()));
+
+    expect(
+      Localizations.of<AppLocalizations>(
+        tester.element(find.byType(PreviewsPage)),
+        AppLocalizations,
+      ),
+      isNotNull,
+    );
   });
 }
