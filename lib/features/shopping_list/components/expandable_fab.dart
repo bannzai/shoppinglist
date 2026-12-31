@@ -573,7 +573,7 @@ Future<PhotoRecognitionResult> recognizePhotos({
 }
 
 /// [recognizePhotos] の [result] を、読み取りに成功した写真とともに review sheet にかける。
-/// 失敗があれば SnackBar で知らせ、アイテム名が 1 件も無ければ review sheet を開かない。
+/// 失敗があれば SnackBar で知らせ、その時にアイテム名が 1 件も無ければ review sheet を開かない。
 Future<void> reviewRecognizedPhotos({
   required BuildContext context,
   required PhotoRecognitionResult result,
