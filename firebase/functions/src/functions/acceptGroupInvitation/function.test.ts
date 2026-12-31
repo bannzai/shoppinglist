@@ -75,6 +75,68 @@ jest.mock("firebase-functions/params", () => ({
 // モジュール読み込み
 require("./function");
 
+/** user-1 が group-1 に招待した有効な招待コード ABCD3456 と、user-1 だけがメンバーの group-1 を Firestore のモックに置く。 */
+const mockValidInvitation = () => {
+  const mockInvitationDoc = {
+    ref: {
+      update: jest.fn(),
+      get: jest.fn().mockResolvedValue({
+        data: () => ({ status: "pending", inviterUserID: "user-1" }),
+      }),
+    },
+    data: () => ({
+      groupID: "group-1",
+      inviterUserID: "user-1",
+      invitationCode: "ABCD3456",
+      status: "pending",
+      expiresDateTime: {
+        toDate: () => new Date(Date.now() + 86400000),
+      },
+    }),
+  };
+
+  const mockGroupRef = {
+    update: jest.fn(),
+    collection: jest.fn().mockReturnValue({
+      doc: jest.fn().mockReturnValue({ id: "group_userProfile_new-user" }),
+    }),
+  };
+  const mockGroupDoc = {
+    exists: true,
+    ref: mockGroupRef,
+    data: () => ({ memberUserIDs: ["user-1"] }),
+  };
+
+  mockCollection.mockImplementation((path: string) => {
+    if (path === "groupInvitations") {
+      return {
+        where: jest.fn().mockReturnValue({
+          where: jest.fn().mockReturnValue({
+            limit: jest.fn().mockReturnValue({
+              get: jest.fn().mockResolvedValue({
+                empty: false,
+                docs: [mockInvitationDoc],
+              }),
+            }),
+          }),
+        }),
+      };
+    }
+    if (path === "groups") {
+      return {
+        doc: jest.fn(() => ({
+          get: jest.fn().mockResolvedValue(mockGroupDoc),
+          collection: mockGroupRef.collection,
+        })),
+      };
+    }
+    if (path === "users") {
+      return mockUsersCollection;
+    }
+    return {};
+  });
+};
+
 describe("acceptGroupInvitation", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -93,65 +155,7 @@ describe("acceptGroupInvitation", () => {
     mockCurrentContext.mockReturnValue({ auth: { uid: "new-user" } });
     mockGetUser.mockResolvedValue({ displayName: "New User" });
 
-    const mockInvitationRef = {
-      update: jest.fn(),
-      get: jest.fn().mockResolvedValue({
-        data: () => ({ status: "pending", inviterUserID: "user-1" }),
-      }),
-    };
-    const mockInvitationDoc = {
-      ref: mockInvitationRef,
-      data: () => ({
-        groupID: "group-1",
-        inviterUserID: "user-1",
-        invitationCode: "ABCD3456",
-        status: "pending",
-        expiresDateTime: {
-          toDate: () => new Date(Date.now() + 86400000),
-        },
-      }),
-    };
-
-    const mockGroupRef = {
-      update: jest.fn(),
-      collection: jest.fn().mockReturnValue({
-        doc: jest.fn().mockReturnValue({ id: "group_userProfile_new-user" }),
-      }),
-    };
-    const mockGroupDoc = {
-      exists: true,
-      ref: mockGroupRef,
-      data: () => ({ memberUserIDs: ["user-1"] }),
-    };
-
-    mockCollection.mockImplementation((path: string) => {
-      if (path === "groupInvitations") {
-        return {
-          where: jest.fn().mockReturnValue({
-            where: jest.fn().mockReturnValue({
-              limit: jest.fn().mockReturnValue({
-                get: jest.fn().mockResolvedValue({
-                  empty: false,
-                  docs: [mockInvitationDoc],
-                }),
-              }),
-            }),
-          }),
-        };
-      }
-      if (path === "groups") {
-        return {
-          doc: jest.fn(() => ({
-            get: jest.fn().mockResolvedValue(mockGroupDoc),
-            collection: mockGroupRef.collection,
-          })),
-        };
-      }
-      if (path === "users") {
-        return mockUsersCollection;
-      }
-      return {};
-    });
+    mockValidInvitation();
 
     const result = await capturedFlowFn({ invitationCode: "ABCD3456" });
 
@@ -165,64 +169,7 @@ describe("acceptGroupInvitation", () => {
     mockCurrentContext.mockReturnValue({ auth: { uid: "new-user" } });
     mockGetUser.mockResolvedValue({ displayName: "New User" });
 
-    const mockInvitationDoc = {
-      ref: {
-        update: jest.fn(),
-        get: jest.fn().mockResolvedValue({
-          data: () => ({ status: "pending", inviterUserID: "user-1" }),
-        }),
-      },
-      data: () => ({
-        groupID: "group-1",
-        inviterUserID: "user-1",
-        invitationCode: "ABCD3456",
-        status: "pending",
-        expiresDateTime: {
-          toDate: () => new Date(Date.now() + 86400000),
-        },
-      }),
-    };
-
-    const mockGroupRef = {
-      update: jest.fn(),
-      collection: jest.fn().mockReturnValue({
-        doc: jest.fn().mockReturnValue({ id: "group_userProfile_new-user" }),
-      }),
-    };
-    const mockGroupDoc = {
-      exists: true,
-      ref: mockGroupRef,
-      data: () => ({ memberUserIDs: ["user-1"] }),
-    };
-
-    mockCollection.mockImplementation((path: string) => {
-      if (path === "groupInvitations") {
-        return {
-          where: jest.fn().mockReturnValue({
-            where: jest.fn().mockReturnValue({
-              limit: jest.fn().mockReturnValue({
-                get: jest.fn().mockResolvedValue({
-                  empty: false,
-                  docs: [mockInvitationDoc],
-                }),
-              }),
-            }),
-          }),
-        };
-      }
-      if (path === "groups") {
-        return {
-          doc: jest.fn(() => ({
-            get: jest.fn().mockResolvedValue(mockGroupDoc),
-            collection: mockGroupRef.collection,
-          })),
-        };
-      }
-      if (path === "users") {
-        return mockUsersCollection;
-      }
-      return {};
-    });
+    mockValidInvitation();
 
     const mockTransaction = {
       update: jest.fn(),
@@ -311,60 +258,14 @@ describe("acceptGroupInvitation", () => {
   test("冪等性: 既にメンバーの場合は正常終了", async () => {
     mockCurrentContext.mockReturnValue({ auth: { uid: "user-1" } });
 
-    const mockInvitationDoc = {
-      ref: {
-        update: jest.fn(),
-        get: jest.fn().mockResolvedValue({
-          data: () => ({ status: "pending", inviterUserID: "user-1" }),
-        }),
-      },
-      data: () => ({
-        groupID: "group-1",
-        inviterUserID: "user-1",
-        invitationCode: "ABCD3456",
-        status: "pending",
-        expiresDateTime: {
-          toDate: () => new Date(Date.now() + 86400000),
-        },
-      }),
-    };
-
-    const mockGroupDoc = {
-      exists: true,
-      ref: {},
-      data: () => ({ memberUserIDs: ["user-1"] }),
-    };
-
-    mockCollection.mockImplementation((path: string) => {
-      if (path === "groupInvitations") {
-        return {
-          where: jest.fn().mockReturnValue({
-            where: jest.fn().mockReturnValue({
-              limit: jest.fn().mockReturnValue({
-                get: jest.fn().mockResolvedValue({
-                  empty: false,
-                  docs: [mockInvitationDoc],
-                }),
-              }),
-            }),
-          }),
-        };
-      }
-      if (path === "groups") {
-        return {
-          doc: jest.fn(() => ({
-            get: jest.fn().mockResolvedValue(mockGroupDoc),
-          })),
-        };
-      }
-      return {};
-    });
+    mockValidInvitation();
 
     const result = await capturedFlowFn({ invitationCode: "ABCD3456" });
 
     expect(result.result).toBe("OK");
     expect(result.data.groupID).toBe("group-1");
     expect(mockRunTransaction).toHaveBeenCalled();
+    expect(mockArrayUnion).not.toHaveBeenCalled();
   });
 
   test("異常系: 招待した人が既にメンバーでない招待コードは拒否され、招待が失効する", async () => {
