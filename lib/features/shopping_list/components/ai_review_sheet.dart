@@ -356,8 +356,8 @@ class _SourcePhotos extends StatelessWidget {
     width: width,
     height: height,
     fit: BoxFit.contain,
-    // AI には長辺 1000px に縮めて渡している（base64CompressImage）。拡大しても AI が
-    // 読んだ画像より粗くならず、原寸の写真 5 枚分のメモリを使わない幅にする。
+    // 原寸で読み込むと、写真を上限の枚数まで選んだ時にメモリを使いすぎる。拡大しても
+    // base64CompressImage が AI に渡す画像より粗くならない範囲で縮める。
     cacheWidth: 1500,
     errorBuilder:
         (context, _, _) => SizedBox(

@@ -96,6 +96,14 @@ void main() {
       expect(find.byType(InteractiveViewer), findsOneWidget);
       // ダイアログ内にも拡大表示用の StorageImage が1つ増える。
       expect(find.byType(StorageImage), findsNWidgets(2));
+      final zoomedImage = tester.widget<StorageImage>(
+        find.descendant(
+          of: find.byType(InteractiveViewer),
+          matching: find.byType(StorageImage),
+        ),
+      );
+      expect(zoomedImage.storagePath, _sourceImage(0).storagePath);
+      expect(zoomedImage.fit, BoxFit.contain);
     });
   });
 }

@@ -8,6 +8,7 @@ import 'package:shoppinglist/l10n/l10n.dart';
 import 'package:shoppinglist/style/theme.dart';
 import 'package:shoppinglist/style/tokens.dart';
 import '../../helpers/localized_test_app.dart';
+import '../../helpers/pump_until_found.dart';
 
 void main() {
   testWidgets('PreviewApp provides AppThemeExtension', (tester) async {
@@ -65,14 +66,7 @@ void main() {
           ),
         );
         // 写真の書き出しは実際のファイル入出力のため、シートが開くまで待つ。
-        for (
-          var i = 0;
-          i < 50 && find.byType(BottomSheet).evaluate().isEmpty;
-          i++
-        ) {
-          await Future<void>.delayed(const Duration(milliseconds: 100));
-          await tester.pump();
-        }
+        await pumpUntilFound(tester, finder: find.byType(BottomSheet));
       });
       await tester.pumpAndSettle();
 

@@ -249,11 +249,11 @@ void main() {
         // 高さを写真の領域に合わせると画面の幅を超える縦横比。
         final recorder = ui.PictureRecorder();
         Canvas(recorder).drawColor(Colors.white, BlendMode.src);
-        final image = await recorder.endRecording().toImage(1000, 100);
         photos[0].writeAsBytesSync(
-          (await image.toByteData(
-            format: ui.ImageByteFormat.png,
-          ))!.buffer.asUint8List(),
+          (await (await recorder.endRecording().toImage(
+            1000,
+            100,
+          )).toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List(),
         );
         await pumpSheet(tester, const [
           'りんご',
