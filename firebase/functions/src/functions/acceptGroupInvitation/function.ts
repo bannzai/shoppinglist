@@ -120,9 +120,6 @@ const acceptGroupInvitationFlow = ai.defineFlow(
         }
 
         // 冪等性: 既にメンバーの場合は何もしない
-        if (memberUserIDs.includes(uid)) {
-          return "alreadyMember" as const;
-        }
 
         if (!(await userDocumentExists({ transaction, userID: uid }))) {
           throw new Error(missingUserErrorMessage);
