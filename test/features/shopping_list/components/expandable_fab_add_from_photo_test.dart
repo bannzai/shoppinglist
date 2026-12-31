@@ -18,6 +18,7 @@ import 'package:shoppinglist/provider/current_user_id.dart';
 import 'package:shoppinglist/provider/shopping_list_item.dart';
 import 'package:shoppinglist/style/theme.dart';
 import 'package:shoppinglist/style/tokens.dart';
+import 'package:shoppinglist/utils/logger/error.dart';
 import 'package:shoppinglist/utils/purchase/purchase.dart';
 import '../../../helpers/localized_test_app.dart';
 import '../../../helpers/pump_until_found.dart';
@@ -30,6 +31,15 @@ const _functionsChannel = BasicMessageChannel<Object?>(
   'dev.flutter.pigeon.cloud_functions_platform_interface.CloudFunctionsHostApi.call',
   StandardMessageCodec(),
 );
+
+/// Crashlytics に送る代わりに、記録しようとしたエラーを溜める。
+class _FakeErrorLogger extends ErrorLogger {
+  final errors = <Object?>[];
+
+  @override
+  void recordError(dynamic exception, StackTrace? stack) =>
+      errors.add(exception);
+}
 
 @Dependencies([addShoppingListItem])
 void main() {
@@ -173,6 +183,11 @@ void main() {
   });
 
   testWidgets('最初の写真の読み取りに失敗すると、処理中の表示を終えて失敗を知らせる', (tester) async {
+    final originalErrorLogger = errorLogger;
+    addTearDown(() => errorLogger = originalErrorLogger);
+    final fakeErrorLogger = _FakeErrorLogger();
+    errorLogger = fakeErrorLogger;
+
     final requests = await addFromPhotos(
       tester,
       responses: const [
@@ -187,6 +202,7 @@ void main() {
     expect(requests, hasLength(1));
     expect(processingType(tester), isNull);
     expect(find.text('limit'), findsOneWidget);
+    expect(fakeErrorLogger.errors, hasLength(1));
     expect(find.byType(BottomSheet), findsNothing);
   });
 }
