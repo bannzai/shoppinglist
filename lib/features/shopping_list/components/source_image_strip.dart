@@ -70,7 +70,7 @@ class SourceImageStrip extends ConsumerWidget {
                         storagePath: sourceImage.storagePath,
                         width: width,
                         height: height,
-                        fit: BoxFit.contain,
+                        fit: BoxFit.cover,
                       ),
                 );
               },

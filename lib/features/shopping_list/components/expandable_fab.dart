@@ -422,7 +422,7 @@ class ExpandableFab extends HookConsumerWidget {
     final PhotoRecognitionResult result;
     try {
       result = await recognizePhotos(
-        photos: [for (final photo in photos) File(photo.path)],
+        photos: [File(photos.first.path)],
         // 生成に使った元画像はサーバー側で買い物リストに保存される（Issue #530）。
         generateItems:
             (file) async => functions.generateShoppingListItemsFromImage(
@@ -432,9 +432,7 @@ class ExpandableFab extends HookConsumerWidget {
               shoppingListID: shoppingListID,
             ),
       );
-    } finally {
-      aiProcessingNotifier.end();
-    }
+    } finally {}
     if (!context.mounted) {
       return;
     }
