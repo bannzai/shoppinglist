@@ -1,4 +1,8 @@
+import 'dart:io';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:shoppinglist/components/image/zoomable_image_dialog.dart';
 import 'package:shoppinglist/components/primitives/app_pill.dart';
 import 'package:shoppinglist/l10n/l10n.dart';
 import 'package:shoppinglist/style/tokens.dart';
@@ -27,6 +31,10 @@ class AIShoppingListCandidate {
 /// `design_handoff_shoppinglist/preview/screens-list.jsx` の AI Processing 状態 →
 /// 確定までの間をつなぐ。
 ///
+/// [sourcePhotos] は候補の抽出に使った端末上の写真。1 枚以上あれば候補の上に表示し、
+/// 写真と候補を見比べながら確認できるようにする（Issue #885）。写真を使わない抽出
+/// （URL など）では空にする。
+///
 /// 戻り値:
 /// - `null`: キャンセル (ユーザーが背景タップや閉じるを押した)
 /// - 空 List: 「全件除外して閉じる」
@@ -34,6 +42,7 @@ class AIShoppingListCandidate {
 Future<List<AIShoppingListCandidate>?> showAIReviewSheet({
   required BuildContext context,
   required List<String> rawNames,
+  required List<File> sourcePhotos,
   required String source,
 }) {
   analytics.logEvent(
@@ -48,14 +57,25 @@ Future<List<AIShoppingListCandidate>?> showAIReviewSheet({
       borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
     ),
     builder:
-        (sheetContext) => _AIReviewSheet(rawNames: rawNames, source: source),
+        (sheetContext) => _AIReviewSheet(
+          rawNames: rawNames,
+          sourcePhotos: sourcePhotos,
+          source: source,
+        ),
   );
 }
 
 class _AIReviewSheet extends StatefulWidget {
   final List<String> rawNames;
+
+  /// 候補の抽出に使った端末上の写真。空なら写真の領域を出さない。
+  final List<File> sourcePhotos;
   final String source;
-  const _AIReviewSheet({required this.rawNames, required this.source});
+  const _AIReviewSheet({
+    required this.rawNames,
+    required this.sourcePhotos,
+    required this.source,
+  });
 
   @override
   State<_AIReviewSheet> createState() => _AIReviewSheetState();
@@ -143,7 +163,9 @@ class _AIReviewSheetState extends State<_AIReviewSheet> {
         bottom: MediaQuery.of(context).viewInsets.bottom,
       ),
       child: DraggableScrollableSheet(
-        initialChildSize: 0.6,
+        // 写真がある時は、文字が読める大きさの写真と候補を同時に見せるため、
+        // 最初から maxChildSize まで開く。
+        initialChildSize: widget.sourcePhotos.isEmpty ? 0.6 : 0.92,
         minChildSize: 0.3,
         maxChildSize: 0.92,
         expand: false,
@@ -207,6 +229,17 @@ class _AIReviewSheetState extends State<_AIReviewSheet> {
                 ),
               ),
               Divider(height: 0.5, thickness: 0.5, color: neutral.divider),
+              if (widget.sourcePhotos.isNotEmpty) ...[
+                // 固定の高さにせず候補リストと等分する。キーボード表示中や小さい端末でも
+                // 写真と候補の両方が残る。
+                Expanded(
+                  child: _SourcePhotos(
+                    sourcePhotos: widget.sourcePhotos,
+                    source: widget.source,
+                  ),
+                ),
+                Divider(height: 0.5, thickness: 0.5, color: neutral.divider),
+              ],
               Expanded(
                 child:
                     _candidates.isEmpty
@@ -295,6 +328,89 @@ class _AIReviewSheetState extends State<_AIReviewSheet> {
           );
         },
       ),
+    );
+  }
+}
+
+/// 候補の抽出に使った写真を、全体が見える大きさで横に並べる。
+/// 複数枚は横スクロールで切り替え、タップでピンチズーム可能な拡大表示を開く。
+class _SourcePhotos extends StatelessWidget {
+  /// 表示する端末上の写真。選択した順に並べる。
+  final List<File> sourcePhotos;
+
+  /// 抽出元の種別。analytics のパラメータに使う。
+  final String source;
+
+  const _SourcePhotos({required this.sourcePhotos, required this.source});
+
+  /// [file] を全体が収まるように表示する。[width] が null なら縦横比に従う。
+  Widget _photo({
+    required File file,
+    required double? width,
+    required double height,
+  }) => Image.file(
+    file,
+    width: width,
+    height: height,
+    fit: BoxFit.contain,
+    // AI には長辺 1000px に縮めて渡している（base64CompressImage）。拡大しても AI が
+    // 読んだ画像より粗くならず、原寸の写真 5 枚分のメモリを使わない幅にする。
+    cacheWidth: 1500,
+    errorBuilder:
+        (context, _, _) => SizedBox(
+          width: width ?? height,
+          height: height,
+          child: const Icon(Icons.broken_image),
+        ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder:
+          (context, constraints) => Center(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              child: Row(
+                spacing: 8,
+                children: [
+                  for (final (index, file) in sourcePhotos.indexed)
+                    ConstrainedBox(
+                      // 横長の写真も 1 枚の全体が画面の幅に収まるようにする。
+                      constraints: BoxConstraints(
+                        maxWidth: math.max(0, constraints.maxWidth - 40),
+                      ),
+                      child: GestureDetector(
+                        onTap: () {
+                          analytics.logEvent(
+                            name: 'tap_ai_review_source_photo',
+                            parameters: {
+                              'source': source,
+                              'index': index.toString(),
+                            },
+                          );
+                          showZoomableImageDialog(
+                            context: context,
+                            imageBuilder:
+                                ({required width, required height}) => _photo(
+                                  file: file,
+                                  width: width,
+                                  height: height,
+                                ),
+                          );
+                        },
+                        child: _photo(
+                          file: file,
+                          width: null,
+                          height: math.max(0, constraints.maxHeight - 16),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
     );
   }
 }

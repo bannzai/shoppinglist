@@ -74,6 +74,7 @@ void main() {
                               userID: 'test-user',
                               shoppingListItems: const [],
                               candidateNames: const ['りんご', 'バナナ'],
+                              sourcePhotos: const [],
                               source: 'test',
                             ),
                         child: const Text('open'),

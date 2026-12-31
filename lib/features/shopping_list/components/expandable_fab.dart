@@ -420,6 +420,7 @@ class ExpandableFab extends HookConsumerWidget {
   }) async {
     aiProcessingNotifier.start(AIProcessingType.image);
     final rawItems = <String>[];
+    final recognizedPhotos = <File>[];
     Object? generationError;
     StackTrace? generationStackTrace;
     try {
@@ -438,6 +439,7 @@ class ExpandableFab extends HookConsumerWidget {
               shoppingListID: shoppingListID,
             ),
           );
+          recognizedPhotos.add(file);
         } catch (e, st) {
           // 月次利用回数の上限など、1枚目の失敗理由は残りの枚数でも解消しない
           // ことが多いため、以降の生成は打ち切って利用回数の消費を止める。
@@ -472,6 +474,7 @@ class ExpandableFab extends HookConsumerWidget {
           rawItems
               .where((e) => !shoppingListItems.any((item) => item.message == e))
               .toList(),
+      sourcePhotos: recognizedPhotos,
       source: 'image',
     );
   }
@@ -554,7 +557,7 @@ class ExpandableFab extends HookConsumerWidget {
 }
 
 /// AI 抽出候補を review sheet（プレビュー）にかけ、確定した選択分をリストへ追加する。
-/// 写真 / URL フロー共通の確定処理。
+/// 写真 / URL フロー共通の確定処理。[sourcePhotos] は [showAIReviewSheet] にそのまま渡す。
 ///
 /// review sheet 表示中に呼び出し元 widget は unmount され得る（画面遷移・リスト切替等。
 /// URL ダイアログは sheet 表示前に pop 済み）。unmount 後に WidgetRef を使うと
@@ -567,11 +570,13 @@ Future<void> reviewAndAddAICandidates({
   required String userID,
   required List<GroupShoppingListItem> shoppingListItems,
   required List<String> candidateNames,
+  required List<File> sourcePhotos,
   required String source,
 }) async {
   final reviewed = await showAIReviewSheet(
     context: context,
     rawNames: candidateNames,
+    sourcePhotos: sourcePhotos,
     source: source,
   );
   if (reviewed == null) {
@@ -737,6 +742,7 @@ class _URLInputDialog extends HookConsumerWidget {
                       userID: currentUserID!,
                       shoppingListItems: shoppingListItems,
                       candidateNames: candidates,
+                      sourcePhotos: const [],
                       source: 'url',
                     );
                   },

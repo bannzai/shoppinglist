@@ -116,6 +116,7 @@ final screenshotPages = <ScreenshotPage>[
               ({required context}) => showAIReviewSheet(
                 context: context,
                 rawNames: const ['牛乳', 'パン', '卵', 'にんじん', '玉ねぎ'],
+                sourcePhotos: const [],
                 source: 'screenshot',
               ),
         ),
