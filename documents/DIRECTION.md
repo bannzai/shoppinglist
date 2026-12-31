@@ -22,6 +22,8 @@ launched_at: 2026-08-20   # 公開日 (YYYY-MM-DD)。App Store の初回公開�
 | 直近14日のFATALクラッシュissue数 (Android) | 上と同じコマンドで `--app-id` に `firebase apps:list --project shoppinglist-prod-857bb` の ANDROID の app ID を渡した topIssues の行数 | <= 5 | > 30 x2 | 上の iOS の行と同じ |
 | 直近14日の新規顧客数 | `bash ~/.agents/skills/product-loop/scripts/read-dashboard-metric.sh --repo bannzai/shoppinglist --metric new_customers --field new_customers --days 14 --agg sum` の `VALUE` | >= 10 | < 5 x2 | 新規顧客が続いているのに有料化が 1 件も起きなければ、paywall の導線の見直しを改善 issue にする |
 
+「直近14日の新規顧客数」は、`VALUE` をそのまま使わず、公開前の版から来た端末を除いた値で判定する (分け方は「決めたこと」の 2027-01-01 の行)。
+
 平均評価は 2026-09-29 時点で 0 件のため判定基準に入れない。10 件を超えたら agent が `>= 4.0` / `< 3.5 x2` の行を足す。
 
 ## 必要な機能
