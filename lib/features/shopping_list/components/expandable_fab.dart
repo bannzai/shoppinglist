@@ -585,10 +585,11 @@ Future<void> reviewRecognizedPhotos({
   final error = result.error;
   if (error != null) {
     showErrorSnackBar(context, error, result.stackTrace);
-    // 失敗前の画像から抽出済みの候補が1件もなければ review sheet は開かない。
-    if (result.itemNames.isEmpty) {
-      return;
-    }
+  }
+  if (result.itemNames.every(
+    (e) => shoppingListItems.any((item) => item.message == e),
+  )) {
+    return;
   }
   // 既存アイテムに存在しない候補だけ review sheet にかける。
   // 候補が空（画像から読み取れなかった／すべて既存）でも review sheet を開き、
