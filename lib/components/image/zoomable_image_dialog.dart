@@ -15,6 +15,7 @@ Future<void> showZoomableImageDialog({
         (dialogContext) => Dialog(
           insetPadding: const EdgeInsets.all(16),
           child: InteractiveViewer(
+            // メモの小さい文字まで拡大できるよう、既定の 2.5 倍より広げる。
             maxScale: 5,
             child: imageBuilder(
               width: double.infinity,

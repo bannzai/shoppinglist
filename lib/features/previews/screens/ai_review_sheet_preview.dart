@@ -15,15 +15,17 @@ Future<File> _writeMemoPhoto({
   // スマートフォンの写真と同じ縦横比 3:4 の縦向き。
   const size = Size(900, 1200);
   final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder)
-    ..drawRect(Offset.zero & size, Paint()..color = const Color(0xFFFFF8E1));
   (TextPainter(
     textDirection: TextDirection.ltr,
     text: TextSpan(
       text: ['メモ ${index + 1}', ...names].join('\n'),
       style: const TextStyle(color: Colors.black87, fontSize: 100),
     ),
-  )..layout()).paint(canvas, const Offset(80, 80));
+  )..layout()).paint(
+    Canvas(recorder)
+      ..drawRect(Offset.zero & size, Paint()..color = const Color(0xFFFFF8E1)),
+    const Offset(80, 80),
+  );
   final image = await recorder.endRecording().toImage(
     size.width.toInt(),
     size.height.toInt(),

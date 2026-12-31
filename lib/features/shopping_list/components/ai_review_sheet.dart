@@ -343,6 +343,9 @@ class _SourcePhotos extends StatelessWidget {
 
   const _SourcePhotos({required this.sourcePhotos, required this.source});
 
+  /// 写真の並びの周囲の余白。左右はシートの見出しの余白に合わせる。
+  static const _padding = EdgeInsets.symmetric(horizontal: 20, vertical: 8);
+
   /// [file] を全体が収まるように表示する。[width] が null なら縦横比に従う。
   Widget _photo({
     required File file,
@@ -371,7 +374,7 @@ class _SourcePhotos extends StatelessWidget {
           (context, constraints) => Center(
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              padding: _padding,
               child: Row(
                 spacing: 8,
                 children: [
@@ -379,7 +382,10 @@ class _SourcePhotos extends StatelessWidget {
                     ConstrainedBox(
                       // 横長の写真も 1 枚の全体が画面の幅に収まるようにする。
                       constraints: BoxConstraints(
-                        maxWidth: math.max(0, constraints.maxWidth - 40),
+                        maxWidth: math.max(
+                          0,
+                          constraints.maxWidth - _padding.horizontal,
+                        ),
                       ),
                       child: GestureDetector(
                         onTap: () {
@@ -403,7 +409,10 @@ class _SourcePhotos extends StatelessWidget {
                         child: _photo(
                           file: file,
                           width: null,
-                          height: math.max(0, constraints.maxHeight - 16),
+                          height: math.max(
+                            0,
+                            constraints.maxHeight - _padding.vertical,
+                          ),
                         ),
                       ),
                     ),

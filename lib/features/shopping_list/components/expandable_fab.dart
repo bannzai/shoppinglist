@@ -422,12 +422,7 @@ class ExpandableFab extends HookConsumerWidget {
     final PhotoRecognitionResult result;
     try {
       result = await recognizePhotos(
-        // pickMultiImage(limit:) はプラットフォームによって上限が効かないことが
-        // あるため、元画像の保存上限（5枚）にクライアント側でも絞る。
-        photos: [
-          for (final photo in photos.take(maxShoppingListSourceImageCount))
-            File(photo.path),
-        ],
+        photos: [for (final photo in photos) File(photo.path)],
         // 生成に使った元画像はサーバー側で買い物リストに保存される（Issue #530）。
         generateItems:
             (file) async => functions.generateShoppingListItemsFromImage(
@@ -443,29 +438,13 @@ class ExpandableFab extends HookConsumerWidget {
     if (!context.mounted) {
       return;
     }
-    final error = result.error;
-    if (error != null) {
-      showErrorSnackBar(context, error, result.stackTrace);
-      // 失敗前の画像から抽出済みの候補が1件もなければ review sheet は開かない。
-      if (result.itemNames.isEmpty) {
-        return;
-      }
-    }
-    // 既存アイテムに存在しない候補だけ review sheet にかける。
-    // 候補が空（画像から読み取れなかった／すべて既存）でも review sheet を開き、
-    // 「候補がありませんでした」を表示して画像が読み取れたか判断できるようにする。
-    await reviewAndAddAICandidates(
+    await reviewRecognizedPhotos(
       context: context,
+      result: result,
       addShoppingListItem: addShoppingListItem,
       shoppingListID: shoppingListID,
       userID: currentUserID!,
       shoppingListItems: shoppingListItems,
-      candidateNames:
-          result.itemNames
-              .where((e) => !shoppingListItems.any((item) => item.message == e))
-              .toList(),
-      sourcePhotos: result.recognizedPhotos,
-      source: 'image',
     );
   }
 
@@ -560,6 +539,7 @@ typedef PhotoRecognitionResult =
     });
 
 /// [photos] を順に [generateItems] に渡してアイテム名を読み取る。
+/// 元画像の保存上限 [maxShoppingListSourceImageCount] を超えた分は読み取らない。
 /// 途中で失敗した時は、残りを読み取らずに、それまでの結果と失敗を返す。
 Future<PhotoRecognitionResult> recognizePhotos({
   required List<File> photos,
@@ -567,7 +547,9 @@ Future<PhotoRecognitionResult> recognizePhotos({
 }) async {
   final itemNames = <String>[];
   final recognizedPhotos = <File>[];
-  for (final photo in photos) {
+  // pickMultiImage(limit:) はプラットフォームによって上限が効かないことが
+  // あるため、クライアント側でも絞る。
+  for (final photo in photos.take(maxShoppingListSourceImageCount)) {
     try {
       itemNames.addAll(await generateItems(photo));
       recognizedPhotos.add(photo);
@@ -587,6 +569,42 @@ Future<PhotoRecognitionResult> recognizePhotos({
     recognizedPhotos: recognizedPhotos,
     error: null,
     stackTrace: null,
+  );
+}
+
+/// [recognizePhotos] の [result] を、読み取りに成功した写真とともに review sheet にかける。
+/// 失敗があれば SnackBar で知らせ、アイテム名が 1 件も無ければ review sheet を開かない。
+Future<void> reviewRecognizedPhotos({
+  required BuildContext context,
+  required PhotoRecognitionResult result,
+  required AddShoppingListItem addShoppingListItem,
+  required String shoppingListID,
+  required String userID,
+  required List<GroupShoppingListItem> shoppingListItems,
+}) async {
+  final error = result.error;
+  if (error != null) {
+    showErrorSnackBar(context, error, result.stackTrace);
+    // 失敗前の画像から抽出済みの候補が1件もなければ review sheet は開かない。
+    if (result.itemNames.isEmpty) {
+      return;
+    }
+  }
+  // 既存アイテムに存在しない候補だけ review sheet にかける。
+  // 候補が空（画像から読み取れなかった／すべて既存）でも review sheet を開き、
+  // 「候補がありませんでした」を表示して画像が読み取れたか判断できるようにする。
+  await reviewAndAddAICandidates(
+    context: context,
+    addShoppingListItem: addShoppingListItem,
+    shoppingListID: shoppingListID,
+    userID: userID,
+    shoppingListItems: shoppingListItems,
+    candidateNames:
+        result.itemNames
+            .where((e) => !shoppingListItems.any((item) => item.message == e))
+            .toList(),
+    sourcePhotos: result.recognizedPhotos,
+    source: 'image',
   );
 }
 

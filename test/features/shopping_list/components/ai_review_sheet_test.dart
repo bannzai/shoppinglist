@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -203,12 +204,17 @@ void main() {
       await tester.tap(find.byType(Image).at(1));
       await tester.pumpAndSettle();
 
-      final zoomedImage = find.descendant(
-        of: find.byType(InteractiveViewer),
-        matching: find.byType(Image),
-      );
       expect(
-        ((tester.widget<Image>(zoomedImage).image as ResizeImage).imageProvider
+        ((tester
+                            .widget<Image>(
+                              find.descendant(
+                                of: find.byType(InteractiveViewer),
+                                matching: find.byType(Image),
+                              ),
+                            )
+                            .image
+                        as ResizeImage)
+                    .imageProvider
                 as FileImage)
             .file
             .path,
@@ -220,6 +226,82 @@ void main() {
 
       expect(find.byType(InteractiveViewer), findsNothing);
       expect(find.byType(CheckboxListTile), findsOneWidget);
+    });
+
+    for (final (photoCount, heightRatio) in const [(0, 0.6), (1, 0.92)]) {
+      testWidgets('写真が $photoCount 枚の時は画面の $heightRatio 倍の高さで開く', (
+        tester,
+      ) async {
+        await pumpSheet(tester, const [
+          'りんご',
+        ], sourcePhotos: photos.sublist(0, photoCount));
+
+        expect(
+          tester.getSize(find.byType(BottomSheet)).height /
+              tester.getSize(find.byType(MaterialApp)).height,
+          closeTo(heightRatio, 0.01),
+        );
+      });
+    }
+
+    testWidgets('横長の写真も、1 枚の全体が左右の余白の内側に収まる', (tester) async {
+      await tester.runAsync(() async {
+        // 高さを写真の領域に合わせると画面の幅を超える縦横比。
+        final recorder = ui.PictureRecorder();
+        Canvas(recorder).drawColor(Colors.white, BlendMode.src);
+        final image = await recorder.endRecording().toImage(1000, 100);
+        photos[0].writeAsBytesSync(
+          (await image.toByteData(
+            format: ui.ImageByteFormat.png,
+          ))!.buffer.asUint8List(),
+        );
+        await pumpSheet(tester, const [
+          'りんご',
+        ], sourcePhotos: photos.sublist(0, 1));
+        await precacheImage(
+          tester.widget<Image>(find.byType(Image)).image,
+          tester.element(find.byType(Image)),
+        );
+      });
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getSize(find.byType(Image)).width,
+        tester.getSize(find.byType(SingleChildScrollView)).width - 40,
+      );
+    });
+
+    testWidgets('読み込めない写真は、シートと拡大表示の両方で代わりのアイコンを出す', (tester) async {
+      await tester.runAsync(() async {
+        await pumpSheet(
+          tester,
+          const ['りんご'],
+          sourcePhotos: [File('${directory.path}/missing.png')],
+        );
+        await precacheImage(
+          tester.widget<Image>(find.byType(Image)).image,
+          tester.element(find.byType(Image)),
+          onError: (_, _) {},
+        );
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.broken_image), findsOneWidget);
+      expect(find.byType(CheckboxListTile), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.broken_image));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byType(InteractiveViewer),
+          matching: find.byIcon(Icons.broken_image),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('小さい端末でキーボードを出しても、写真と編集中の候補が両方見える', (tester) async {

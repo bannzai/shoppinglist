@@ -145,6 +145,84 @@ void main() {
     expect(find.byType(Image), findsOneWidget);
   });
 
+  group('reviewRecognizedPhotos（Issue #885）', () {
+    /// 写真 0.png・1.png の [recognizePhotos] の結果を review sheet にかける。
+    /// [failedPath] の写真だけ読み取りに失敗させる。
+    Future<void> pumpRecognizedPhotos(
+      WidgetTester tester, {
+      required String failedPath,
+    }) async {
+      final result = await recognizePhotos(
+        photos: [File('0.png'), File('1.png')],
+        generateItems: (file) async {
+          if (file.path == failedPath) {
+            throw Exception('limit');
+          }
+          return ['りんご', 'バナナ'];
+        },
+      );
+      await tester.pumpWidget(
+        localizedTestApp(
+          theme: buildAppTheme(accent: AccentPreset.shu),
+          home: Scaffold(
+            body: Builder(
+              builder:
+                  (context) => ElevatedButton(
+                    onPressed:
+                        () => reviewRecognizedPhotos(
+                          context: context,
+                          result: result,
+                          addShoppingListItem: _RecordingAddShoppingListItem(),
+                          shoppingListID: 'test-shopping-list',
+                          userID: 'test-user',
+                          shoppingListItems: const [
+                            GroupShoppingListItem(
+                              id: 'existing',
+                              groupID: 'test-group',
+                              shoppingListID: 'test-shopping-list',
+                              userID: 'test-user',
+                              message: 'りんご',
+                              order: 0,
+                              description: null,
+                              color: null,
+                              checkedByUserID: null,
+                              imageURL: null,
+                              lastEditedByUserID: null,
+                            ),
+                          ],
+                        ),
+                    child: const Text('open'),
+                  ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('途中で失敗すると、成功した写真と既存に無い候補だけを出し、失敗を知らせる', (tester) async {
+      await pumpRecognizedPhotos(tester, failedPath: '1.png');
+
+      expect(
+        [
+          for (final image in tester.widgetList<Image>(find.byType(Image)))
+            ((image.image as ResizeImage).imageProvider as FileImage).file.path,
+        ],
+        ['0.png'],
+      );
+      expect(find.text('1 件追加'), findsOneWidget);
+      expect(find.byType(SnackBar), findsOneWidget);
+    });
+
+    testWidgets('最初の写真で失敗すると、失敗だけを知らせて review sheet を開かない', (tester) async {
+      await pumpRecognizedPhotos(tester, failedPath: '0.png');
+
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+    });
+  });
+
   group('recognizePhotos', () {
     final photos = [File('0.png'), File('1.png'), File('2.png')];
 
@@ -181,6 +259,29 @@ void main() {
       expect(result.itemNames, ['りんご']);
       expect(result.recognizedPhotos, [photos[0]]);
       expect(result.error, isException);
+    });
+
+    test('最後の写真で失敗すると、それまでの写真をすべて返す', () async {
+      final result = await recognizePhotos(
+        photos: photos,
+        generateItems:
+            (file) async =>
+                file.path == '2.png' ? throw Exception('limit') : ['りんご'],
+      );
+
+      expect(result.itemNames, ['りんご', 'りんご']);
+      expect(result.recognizedPhotos, photos.sublist(0, 2));
+      expect(result.error, isException);
+    });
+
+    test('上限の5枚を超えた写真は読み取らない', () async {
+      final result = await recognizePhotos(
+        photos: [for (var i = 0; i < 6; i++) File('$i.png')],
+        generateItems: (file) async => [file.path],
+      );
+
+      expect(result.itemNames, ['0.png', '1.png', '2.png', '3.png', '4.png']);
+      expect(result.recognizedPhotos, hasLength(5));
     });
 
     test('写真が無い時は空の結果を返す', () async {
