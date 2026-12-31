@@ -11,6 +11,7 @@ private let widgetCurrentUserLock = NSLock()
 /// Firebase Auth が共有 Keychain から利用者を読むのは useUserAccessGroup を呼んだ時だけ
 /// ( https://github.com/firebase/firebase-ios-sdk/blob/12.19.3/FirebaseAuth/Sources/Swift/Auth/Auth.swift#L1483-L1493 )で、
 /// 拡張のプロセスが動いている間にアプリでサインイン・サインアウトしても currentUser は変わらない。そのため、Keychain の利用者と違う時に読み直す。
+/// Keychain を読めなかった時は、直前に読めた利用者の uid を返す。
 private func currentUserID() -> String? {
     widgetCurrentUserLock.lock()
     defer { widgetCurrentUserLock.unlock() }
