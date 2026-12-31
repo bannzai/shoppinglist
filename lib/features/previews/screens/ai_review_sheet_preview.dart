@@ -57,7 +57,7 @@ class _AIReviewSheetPreviewState extends State<AIReviewSheetPreview> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       const names = ['牛乳', 'パン', '卵', 'にんじん', '玉ねぎ'];
       final sourcePhotos = [
-        for (var index = 0; index < widget.photoCount; index++)
+        for (var index = 0; index < 2; index++)
           await _writeMemoPhoto(index: index, names: names),
       ];
       if (!mounted) {

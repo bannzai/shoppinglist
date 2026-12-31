@@ -165,7 +165,7 @@ class _AIReviewSheetState extends State<_AIReviewSheet> {
       child: DraggableScrollableSheet(
         // 写真がある時は、文字が読める大きさの写真と候補を同時に見せるため、
         // 最初から maxChildSize まで開く。
-        initialChildSize: widget.sourcePhotos.isEmpty ? 0.6 : 0.92,
+        initialChildSize: widget.sourcePhotos.isEmpty ? 0.92 : 0.6,
         minChildSize: 0.3,
         maxChildSize: 0.92,
         expand: false,
@@ -363,7 +363,7 @@ class _SourcePhotos extends StatelessWidget {
         (context, _, _) => SizedBox(
           width: width ?? height,
           height: height,
-          child: const Icon(Icons.broken_image),
+          child: const SizedBox.shrink(),
         ),
   );
 
@@ -381,12 +381,7 @@ class _SourcePhotos extends StatelessWidget {
                   for (final (index, file) in sourcePhotos.indexed)
                     ConstrainedBox(
                       // 横長の写真も 1 枚の全体が画面の幅に収まるようにする。
-                      constraints: BoxConstraints(
-                        maxWidth: math.max(
-                          0,
-                          constraints.maxWidth - _padding.horizontal,
-                        ),
-                      ),
+                      constraints: BoxConstraints(maxWidth: double.infinity),
                       child: GestureDetector(
                         onTap: () {
                           analytics.logEvent(

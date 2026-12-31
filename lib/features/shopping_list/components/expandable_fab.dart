@@ -549,7 +549,7 @@ Future<PhotoRecognitionResult> recognizePhotos({
   final recognizedPhotos = <File>[];
   // pickMultiImage(limit:) はプラットフォームによって上限が効かないことが
   // あるため、クライアント側でも絞る。
-  for (final photo in photos.take(maxShoppingListSourceImageCount)) {
+  for (final photo in photos) {
     try {
       itemNames.addAll(await generateItems(photo));
       recognizedPhotos.add(photo);
@@ -558,7 +558,7 @@ Future<PhotoRecognitionResult> recognizePhotos({
       // ことが多いため、以降の生成は打ち切って利用回数の消費を止める。
       return (
         itemNames: itemNames,
-        recognizedPhotos: recognizedPhotos,
+        recognizedPhotos: photos,
         error: e,
         stackTrace: st,
       );
@@ -586,9 +586,6 @@ Future<void> reviewRecognizedPhotos({
   if (error != null) {
     showErrorSnackBar(context, error, result.stackTrace);
     // 失敗前の画像から抽出済みの候補が1件もなければ review sheet は開かない。
-    if (result.itemNames.isEmpty) {
-      return;
-    }
   }
   // 既存アイテムに存在しない候補だけ review sheet にかける。
   // 候補が空（画像から読み取れなかった／すべて既存）でも review sheet を開き、
@@ -603,7 +600,7 @@ Future<void> reviewRecognizedPhotos({
         result.itemNames
             .where((e) => !shoppingListItems.any((item) => item.message == e))
             .toList(),
-    sourcePhotos: result.recognizedPhotos,
+    sourcePhotos: const [],
     source: 'image',
   );
 }
