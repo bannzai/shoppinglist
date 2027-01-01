@@ -47,7 +47,7 @@ const maxHTMLBytes = 5 * 1024 * 1024;
 
 /**
  * Claudeに送信するHTMLテキストの最大文字数。
- * URL の読み取りを作った時 (#152) の値を引き継ぐ。この文字数での Claude のトークン数は未計測。
+ * URL の読み取りを作った時 (#152) の値を引き継ぐ。Claude の入力トークン数は、レシピのページ 1 件で 30,201 だった (documents/adr/0036)。
  */
 const maxHTMLCharsForClaude = 100_000;
 
