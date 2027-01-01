@@ -77,8 +77,10 @@ jest.mock("../utils/genkit", () => ({
     currentContext: mockCurrentContext,
     generate: (...args: unknown[]) => mockGenerate(...args),
   },
-  claudeModelName: "anthropic/claude-haiku-5-5",
-  claudeGenerationConfig: { maxOutputTokens: 123 },
+  claudeGenerationConfig: {
+    maxOutputTokens: 123,
+    output_config: { effort: "low" },
+  },
   anthropicAPIKey: { name: "ANTHROPIC_API_KEY" },
 }));
 
@@ -229,13 +231,36 @@ describe("generateShoppingListItemsFromImage", () => {
     expect(txSet).not.toHaveBeenCalled();
     expect(mockGenerate).toHaveBeenCalledWith(
       expect.objectContaining({
-        model: "anthropic/claude-haiku-5-5",
-        config: { maxOutputTokens: 123 },
+        model: "anthropic/claude-sonnet-5-6",
+        config: {
+          maxOutputTokens: 123,
+          output_config: {
+            effort: "low",
+            format: {
+              type: "json_schema",
+              schema: {
+                type: "object",
+                properties: {
+                  shoppingListItems: {
+                    type: "array",
+                    items: { type: "string" },
+                  },
+                },
+                required: ["shoppingListItems"],
+                additionalProperties: false,
+              },
+            },
+          },
+        },
         prompt: [
           expect.objectContaining({ media: expect.anything() }),
           { text: expect.stringContaining("買い物リスト") },
         ],
-        output: { schema: expect.anything() },
+        output: {
+          schema: expect.anything(),
+          constrained: false,
+          instructions: false,
+        },
       })
     );
   });

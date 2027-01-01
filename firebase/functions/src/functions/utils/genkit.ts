@@ -6,7 +6,7 @@ import { defineSecret } from "firebase-functions/params";
 export const anthropicAPIKey = defineSecret("ANTHROPIC_API_KEY");
 
 /**
- * 写真・URL の読み取りとカテゴリ分けに使うモデル。
+ * URL の読み取りとカテゴリ分けに使うモデル。
  * 選定の根拠は documents/adr/0036-use-claude-haiku-for-ai-functions.md。
  */
 export const claudeModelName = "anthropic/claude-haiku-5-5";

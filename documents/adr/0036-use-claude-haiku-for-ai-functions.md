@@ -1,4 +1,4 @@
-# 0036. 写真・URL の読み取りとカテゴリ分けに Claude Haiku 5.5 を使う
+# 0036. URL の読み取りとカテゴリ分けに Claude Haiku 5.5、写真の読み取りに Claude Sonnet 5.6 を使う
 
 ## Status
 Accepted (supersedes [[0020-gemini-2.5-flash-for-image-and-url-recognition]])
@@ -16,14 +16,16 @@ Accepted (supersedes [[0020-gemini-2.5-flash-for-image-and-url-recognition]])
 |---|---|---|
 | `gemini-3.1-flash-lite` (今まで) | $0.25 | $1.50 |
 | `claude-haiku-5-5` (10 万トークンまでの依頼) | $0.10 | $0.50 |
+| `claude-sonnet-5-6` | $2 | $10 |
 
 出典: https://ai.google.dev/gemini-api/docs/pricing 、 https://platform.claude.com/docs/en/about-claude/pricing
 
 ## Decision
-3 つの Functions のモデルを `claude-haiku-5-5` にし、GenKit の Anthropic プラグイン (`@genkit-ai/anthropic`) から呼ぶ。
+URL の読み取りとカテゴリ分けは `claude-haiku-5-5`、写真の読み取りは `claude-sonnet-5-6` にし、GenKit の Anthropic プラグイン (`@genkit-ai/anthropic`) から呼ぶ。
 
+- 写真の読み取りだけ上位のモデルにする。手書きの写真を正しく読めた割合が、`claude-haiku-5-5` では今までの Gemini より下がり、`claude-sonnet-5-6` では上がった (下の「実測」)。1 回の料金は Gemini の約 10 倍だが、本番の直近 30 日の回数 (13 回) では月 約 $0.06 で、owner がこの料金で使うと決めた (2027-01-02)
 - 写真の読み取りも GenKit の `ai.generate` と構造化出力にそろえ、Google の SDK と一時ファイルのアップロードをなくす
-- `effort` は `low` にする。Haiku 5.5 は思考が既定で有効で `effort` の既定は `medium` (https://platform.claude.com/docs/en/build-with-claude/effort )。抽出と分類は軽い作業のため下げる
+- `effort` は `low` にする。Haiku 5.5 は思考が既定で有効で `effort` の既定は `medium` (https://platform.claude.com/docs/en/build-with-claude/effort )。抽出と分類は軽い作業のため下げる。写真の読み取りでは、Sonnet 5.6 を `medium` に上げても正しく読めた語は増えなかった
 - 写真の形式は、クライアントの申告ではなく中身の先頭のバイト列で決める。クライアントは中身を常に JPEG に変換し、`mimeType` は元のファイルの拡張子から決めて送る。Claude API は申告と中身が違う写真を 400 で断る (実測: 中身が JPEG の写真を `image/png` として送ると `The image was specified using the image/png media type, but the image appears to be a image/jpeg image`)
 - HEIC・HEIF は受け付けない。Claude API が対応する形式に無く (https://platform.claude.com/docs/en/build-with-claude/vision )、クライアントは JPEG しか送らない
 
@@ -38,9 +40,20 @@ Accepted (supersedes [[0020-gemini-2.5-flash-for-image-and-url-recognition]])
 | URL: レシピのページ 1 件 | 材料 6 件が一致 | 30201 / 83 | $0.0031 |
 | カテゴリ分け: 6 件・100 件 | すべて分類 | 554 / 151、1532 / 2474 | $0.00013、$0.0014 |
 
-Gemini (`gemini-3.1-flash-lite`) は同じ日に `402 Your prepayment credits are depleted` で呼べず、同じ写真での比較はしていない。手書きの日本語の写真も確かめていない。
+手書きの写真 4 枚 (英語・イタリア語・ドイツ語・インドネシア語の計 48 語) を 2 回ずつ読み取り、延べ 96 語のうち正しく読めた数を比べた。
+
+| モデル | 正しく読めた語 | 1 回の料金の平均 |
+|---|---|---|
+| `claude-haiku-5-5`・`effort: low` | 66 | $0.00024 |
+| `claude-haiku-5-5`・`effort: medium` | 75 | $0.00040 |
+| `claude-haiku-5-5`・`effort: high` | 80 | $0.00054 |
+| `claude-sonnet-5-6`・`effort: low` | 92 | $0.0047 |
+| `claude-sonnet-5-6`・`effort: medium` | 91 | $0.0047 |
+| `gemini-3.1-flash-lite` (開発環境の従来の実装) | 85 | 約 $0.0005 (トークン数を取得できないため見積もり) |
+
+手書きの日本語の写真は確かめていない。
 
 ## Consequences
 - Google の前払い残高に依存しなくなる。Claude の利用枠が切れると 3 つの機能がすべて止まる
 - 送信先が Anthropic に変わるため、プライバシーポリシー (`docs/PrivacyPolicy.md`) を本番の切り替えより先に公開する
-- 読み取りの精度が足りない時は、`URL_RECOGNITION_MODEL`・`CATEGORIZE_MODEL` の環境変数か `claudeModelName` で上位のモデルに変えられる
+- 読み取りの精度が足りない時は、`URL_RECOGNITION_MODEL`・`CATEGORIZE_MODEL` の環境変数で上位のモデルに変えられる。`@genkit-ai/anthropic` 0.8.0 が構造化出力に対応するモデルとして登録していないモデル (`claude-sonnet-5-6` 等) にする時は、写真の読み取りと同じく形を `output_config.format` で渡す

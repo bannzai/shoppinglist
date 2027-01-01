@@ -3,12 +3,12 @@ import { FieldValue } from "firebase-admin/firestore";
 import { getDownloadURL } from "firebase-admin/storage";
 import { logger } from "firebase-functions";
 import { onCallGenkit } from "firebase-functions/https";
+import { toJsonSchema } from "genkit/schema";
 import * as z from "zod";
 import {
   ai,
   anthropicAPIKey,
   claudeGenerationConfig,
-  claudeModelName,
 } from "../utils/genkit";
 import { currentAuthUID } from "../utils/currentAuthUID";
 import {
@@ -39,6 +39,31 @@ const ResponseSchema = z.union([
  * base64 は元の 4/3 倍になるため、元のバイト数ではその 3/4 にする。
  */
 const maxImageBytes = 7_500_000;
+
+/**
+ * 写真の読み取りに使うモデル。手書きの字の読み取りは claudeModelName より正確。
+ * 選定の根拠は documents/adr/0036-use-claude-haiku-for-ai-functions.md。
+ */
+const imageRecognitionModel = "anthropic/claude-sonnet-5-6";
+
+/**
+ * 写真の読み取りの生成の設定。
+ * @genkit-ai/anthropic 0.8.0 はこのモデルを構造化出力に対応するモデルとして登録しておらず
+ * (lib/models.js の KNOWN_MODELS)、output.schema だけでは Claude API に形が渡らないため、format で渡す。
+ */
+const imageRecognitionConfig = {
+  ...claudeGenerationConfig,
+  output_config: {
+    ...claudeGenerationConfig.output_config,
+    format: {
+      type: "json_schema" as const,
+      schema: {
+        ...toJsonSchema({ schema: ShoppingListItemsSchema.strict() }),
+        $schema: undefined,
+      },
+    },
+  },
+};
 
 /** 無料ユーザーのAI画像認識月次上限。 */
 const freeMonthlyImageRecognitionLimit = 5;
@@ -259,8 +284,8 @@ const generateShoppingListItemsFromImageFlow = ai.defineFlow(
       const parsedOutput = ShoppingListItemsSchema.safeParse(
         (
           await ai.generate({
-            model: claudeModelName,
-            config: claudeGenerationConfig,
+            model: imageRecognitionModel,
+            config: imageRecognitionConfig,
             prompt: [
               {
                 media: {
@@ -272,7 +297,12 @@ const generateShoppingListItemsFromImageFlow = ai.defineFlow(
                 text: "この画像の手書きの箇条書きの買い物リストの内容を文字列の配列で出力してください。内容は買い物リストです",
               },
             ],
-            output: { schema: ShoppingListItemsSchema },
+            output: {
+              schema: ShoppingListItemsSchema,
+              // 形は config の format で渡すため、プロンプトへの形の指示の追記を止める。
+              constrained: false,
+              instructions: false,
+            },
           })
         ).output
       );
