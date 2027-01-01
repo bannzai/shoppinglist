@@ -1,7 +1,7 @@
 # 0020. 画像/URL 認識のモデルに gemini-2.5-flash を採用する
 
 ## Status
-Accepted
+Superseded by [[0036-use-claude-haiku-for-ai-functions]]
 
 ## Context
 買い物アイテムを画像・URL から抽出する 2 つの GenKit Function（`generateShoppingListItemsFromImage` / `generateShoppingListItemsFromURL`）と共通の GenKit クライアント（`utils/genkit.ts`）は、これまで `gemini-2.0-flash`（および `gemini-2.0-flash-exp`）を使用していた。
