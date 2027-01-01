@@ -51,19 +51,19 @@ bannzai（以下「提供者」といいます。）は、提供者の提供す�
   - Firebase Crashlytics: 不具合の調査のため、クラッシュの記録をユーザーIDとともに扱います。
   - Firebase App Check: 正規のアプリからの通信であることを確認するため、端末とアプリの真正性の確認結果を扱います。
   - Firebase Remote Config: アプリの設定を取得するために使用します。
-- Gemini API（Google）: AIの機能のため、次の「AIの機能で送信する情報」に記載した情報を扱います。
+- Claude API（Anthropic）: AIの機能のため、次の「AIの機能で送信する情報」に記載した情報を扱います。
 - RevenueCat: 有料プランの購入状況の確認のため、ユーザーIDと購入の情報を扱います。
 - Slack: お問い合わせへの対応のため、お問い合わせの内容、メールアドレス、ユーザーID、アプリのバージョン、送信時点のデータの写しを扱います。写しには、買い物リスト、アイテム、カテゴリ、グループ、名前、アイコン画像のURL、メールアドレス、プッシュ通知用のトークンのほか、所属するグループの他のメンバーの表示名とユーザーIDを含みます。
 - Cloudflare: 本サービスがメンテナンス中かを確認するため、アプリの起動時に通信します。アプリが利用者の情報を付けて送ることはなく、通信に伴うIPアドレス等だけが渡ります。
 
 ## AIの機能で送信する情報
-本サービスのAIの機能を使うと、次の情報が、処理のためにGoogleの生成AIサービスであるGemini APIに送信されます。AIの機能を使わない場合、これらの情報はGemini APIに送信されません。
+本サービスのAIの機能を使うと、次の情報が、処理のために米国のAnthropicの生成AIサービスであるClaude APIに送信されます。AIの機能を使わない場合、これらの情報はClaude APIに送信されません。
 
 - 写真からアイテムを追加する機能: 撮影または選択した写真
 - URLからアイテムを追加する機能: 入力したURLのWebページの内容
 - カテゴリ分けの機能: 買い物リストのアイテム名と、既存のカテゴリ名
 
-Gemini APIに送信された情報のGoogleにおける取扱いは、[Gemini API の利用規約](https://ai.google.dev/gemini-api/terms)をご確認ください。
+Claude APIに送信された情報のAnthropicにおける取扱いは、[Anthropicの商用利用規約](https://www.anthropic.com/legal/commercial-terms)と[データの保持期間の説明](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data)をご確認ください。
 
 ## 広告について
 本サービスは広告を表示しません。広告配信のSDKを使用しておらず、広告を目的としたユーザーの追跡も行いません。
