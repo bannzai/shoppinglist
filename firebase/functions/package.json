@@ -19,11 +19,11 @@
   },
   "main": "lib/index.js",
   "dependencies": {
-    "@genkit-ai/firebase": "^1.44.0",
-    "@genkit-ai/googleai": "^1.28.0",
+    "@genkit-ai/anthropic": "^0.8.0",
+    "@genkit-ai/firebase": "^1.45.0",
     "firebase-admin": "^13.6.1",
     "firebase-functions": "^7.4.0",
-    "genkit": "^1.28.0",
+    "genkit": "^1.45.0",
     "openai": "^7.55.0",
     "zod": "^3.25.0"
   },

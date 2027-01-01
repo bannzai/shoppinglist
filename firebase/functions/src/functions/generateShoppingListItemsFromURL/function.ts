@@ -3,7 +3,12 @@ import { FieldValue } from "firebase-admin/firestore";
 import { logger } from "firebase-functions";
 import { onCallGenkit } from "firebase-functions/https";
 import * as z from "zod";
-import { ai } from "../utils/genkit";
+import {
+  ai,
+  anthropicAPIKey,
+  claudeGenerationConfig,
+  claudeModelName,
+} from "../utils/genkit";
 import { currentAuthUID } from "../utils/currentAuthUID";
 import {
   missingUserErrorMessage,
@@ -18,7 +23,6 @@ import {
 } from "../utils/premium";
 import { DataResponseSchema, ErrorResponseSchema } from "../../entity/response";
 import { UserAIUsageData } from "../../entity/ai_usage";
-import { defineSecret } from "firebase-functions/params";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import * as https from "node:https";
@@ -37,11 +41,9 @@ const ShoppingListItemsSchema = z.object({
   shoppingListItems: z.array(z.string()),
 });
 
-const googleAIApiKey = defineSecret("GOOGLE_GENAI_API_KEY");
-
-/** URL解析に使うモデル。環境変数で切り替え可能。既定値の根拠は utils/genkit.ts のコメント。 */
+/** URL解析に使うモデル。環境変数で切り替え可能。既定値の根拠は claudeModelName のコメント。 */
 const urlRecognitionModel =
-  process.env.URL_RECOGNITION_MODEL ?? "googleai/gemini-3.1-flash-lite";
+  process.env.URL_RECOGNITION_MODEL ?? claudeModelName;
 
 /** URLの最大文字数。 */
 const maxURLLength = 2048;
@@ -49,8 +51,8 @@ const maxURLLength = 2048;
 /** 取得するHTMLの最大バイトサイズ（5MB）。 */
 const maxHTMLBytes = 5 * 1024 * 1024;
 
-/** Geminiに送信するHTMLテキストの最大文字数。 */
-const maxHTMLCharsForGemini = 100_000;
+/** Claudeに送信するHTMLテキストの最大文字数。 */
+const maxHTMLCharsForClaude = 100_000;
 
 /** HTMLフェッチのタイムアウト（ミリ秒）。 */
 const fetchTimeoutMs = 10_000;
@@ -248,7 +250,7 @@ const generateShoppingListItemsFromURLFlow = ai.defineFlow(
       return { result: "NG" as const, error: { message: "認証されていません" } };
     }
 
-    // メンテナンス中は Gemini を呼ぶ前に断る (利用回数も数えない)。
+    // メンテナンス中は Claude を呼ぶ前に断る (利用回数も数えない)。
     // 状態を読めない時は通常どおり動かす (castle の service-maintenance-setup skill)
     await assertNotInMaintenance(readMaintenanceState);
 
@@ -365,7 +367,8 @@ const generateShoppingListItemsFromURLFlow = ai.defineFlow(
       // Genkitで構造化出力としてアイテム抽出
       const generation = await ai.generate({
         model: urlRecognitionModel,
-        prompt: `以下はWebページのHTMLです。このページから買い物リストに追加すべきアイテム（食材、商品、材料など）を抽出してください。\n\n${htmlTextRaw.slice(0, maxHTMLCharsForGemini)}`,
+        config: claudeGenerationConfig,
+        prompt: `以下はWebページのHTMLです。このページから買い物リストに追加すべきアイテム（食材、商品、材料など）を抽出してください。\n\n${htmlTextRaw.slice(0, maxHTMLCharsForClaude)}`,
         output: {
           schema: ShoppingListItemsSchema,
         },
@@ -411,7 +414,7 @@ const generateShoppingListItemsFromURLFlow = ai.defineFlow(
 module.exports = onCallGenkit(
   {
     authPolicy: appAuthPolicy("generateShoppingListItemsFromURL"),
-    secrets: [googleAIApiKey, revenueCatSecretApiKey],
+    secrets: [anthropicAPIKey, revenueCatSecretApiKey],
   },
   generateShoppingListItemsFromURLFlow
 );

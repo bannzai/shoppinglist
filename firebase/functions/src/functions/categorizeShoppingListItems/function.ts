@@ -3,7 +3,12 @@ import { FieldValue } from "firebase-admin/firestore";
 import { logger } from "firebase-functions";
 import { onCallGenkit } from "firebase-functions/https";
 import * as z from "zod";
-import { ai } from "../utils/genkit";
+import {
+  ai,
+  anthropicAPIKey,
+  claudeGenerationConfig,
+  claudeModelName,
+} from "../utils/genkit";
 import { currentAuthUID } from "../utils/currentAuthUID";
 import {
   missingUserErrorMessage,
@@ -18,14 +23,9 @@ import {
 } from "../utils/premium";
 import { DataResponseSchema, ErrorResponseSchema } from "../../entity/response";
 import { UserAIUsageData } from "../../entity/ai_usage";
-import { defineSecret } from "firebase-functions/params";
 
-/// Gemini API Key。Secret Manager 経由で取得する。
-const googleAIApiKey = defineSecret("GOOGLE_GENAI_API_KEY");
-
-/** カテゴリ分けに使うモデル。環境変数で切り替え可能。既定値の根拠は utils/genkit.ts のコメント。 */
-const categorizeModel =
-  process.env.CATEGORIZE_MODEL ?? "googleai/gemini-3.1-flash-lite";
+/** カテゴリ分けに使うモデル。環境変数で切り替え可能。既定値の根拠は claudeModelName のコメント。 */
+const categorizeModel = process.env.CATEGORIZE_MODEL ?? claudeModelName;
 
 /** 1リクエストで分類できる最大アイテム数。 */
 const maxItems = 100;
@@ -93,7 +93,7 @@ const categorizeShoppingListItemsFlow = ai.defineFlow(
       return { result: "NG" as const, error: { message: "認証されていません" } };
     }
 
-    // メンテナンス中は Gemini を呼ぶ前に断る (利用回数も数えない)。
+    // メンテナンス中は Claude を呼ぶ前に断る (利用回数も数えない)。
     // 状態を読めない時は通常どおり動かす (castle の service-maintenance-setup skill)
     await assertNotInMaintenance(readMaintenanceState);
 
@@ -194,6 +194,7 @@ const categorizeShoppingListItemsFlow = ai.defineFlow(
       // Genkitで構造化出力としてカテゴリ分けを得る
       const generation = await ai.generate({
         model: categorizeModel,
+        config: claudeGenerationConfig,
         prompt:
           `次の買い物リストのアイテムを、スーパーの売り場コーナー単位で日本語のカテゴリに分類してください。` +
           `カテゴリ名は「野菜」「肉」「魚」「乳製品」「飲料」「調味料」「パン」「お菓子」「冷凍食品」「日用品」のように短い一般名詞にしてください。` +
@@ -246,7 +247,7 @@ const categorizeShoppingListItemsFlow = ai.defineFlow(
 module.exports = onCallGenkit(
   {
     authPolicy: appAuthPolicy("categorizeShoppingListItems"),
-    secrets: [googleAIApiKey, revenueCatSecretApiKey],
+    secrets: [anthropicAPIKey, revenueCatSecretApiKey],
   },
   categorizeShoppingListItemsFlow
 );

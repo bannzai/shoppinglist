@@ -13,7 +13,7 @@ if (process.env.FUNCTIONS_EMULATOR === "true") {
     "SHOPPINGLIST_DEVELOPER_TOKEN",
     "SLACK_BOT_TOKEN",
     "SLACK_INQUIRY_CHANNEL_ID",
-    "GOOGLE_GENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
   ];
   for (const secretName of emulatorDummySecretNames) {
     process.env[secretName] ??= "dummy";

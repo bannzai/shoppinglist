@@ -57,6 +57,9 @@ jest.mock("../utils/genkit", () => ({
     currentContext: mockCurrentContext,
     generate: (...args: unknown[]) => mockGenerate(...args),
   },
+  claudeModelName: "anthropic/claude-haiku-5-5",
+  claudeGenerationConfig: {},
+  anthropicAPIKey: {},
 }));
 
 // メンテナンス中の判定 (firebase-functions/v2/https は同じファイルに解決される) が実物の HttpsError を使うため、
@@ -73,10 +76,6 @@ jest.mock("../utils/authPolicy", () => ({
 const mockLoggerWarn = jest.fn();
 jest.mock("firebase-functions", () => ({
   logger: { info: jest.fn(), warn: mockLoggerWarn, error: jest.fn() },
-}));
-
-jest.mock("firebase-functions/params", () => ({
-  defineSecret: jest.fn(() => ({ value: () => "test-api-key" })),
 }));
 
 // メンテナンス中の状態の読み手のモック (テストが本物の状態を返す Worker を読まないようにする)
@@ -171,7 +170,7 @@ describe("categorizeShoppingListItems", () => {
     );
     expect(txSet).not.toHaveBeenCalled();
     expect(mockGenerate).toHaveBeenCalledWith(
-      expect.objectContaining({ model: "googleai/gemini-3.1-flash-lite" })
+      expect.objectContaining({ model: "anthropic/claude-haiku-5-5" })
     );
   });
 
@@ -349,7 +348,7 @@ describe("categorizeShoppingListItems", () => {
     expect(result.result).toBe("NG");
   });
 
-  test("メンテナンス中は unavailable のエラーで断り、Gemini を呼ばず利用回数も数えない", async () => {
+  test("メンテナンス中は unavailable のエラーで断り、Claude を呼ばず利用回数も数えない", async () => {
     mockCurrentContext.mockReturnValue({ auth: { uid: "user-1" } });
     mockReadMaintenanceState.mockResolvedValue(IN_MAINTENANCE_WITH_BUTTON_JSON);
 
@@ -364,7 +363,7 @@ describe("categorizeShoppingListItems", () => {
     expect(mockRunTransaction).toHaveBeenCalledTimes(0);
   });
 
-  test("メンテナンスが終わると、Gemini を呼ぶ処理に戻る", async () => {
+  test("メンテナンスが終わると、Claude を呼ぶ処理に戻る", async () => {
     mockCurrentContext.mockReturnValue({ auth: { uid: "user-1" } });
     mockReadMaintenanceState.mockResolvedValueOnce(IN_MAINTENANCE_WITH_BUTTON_JSON);
     await expect(capturedFlowFn({

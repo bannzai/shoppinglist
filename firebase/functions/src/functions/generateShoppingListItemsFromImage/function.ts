@@ -1,12 +1,15 @@
-import { GoogleGenerativeAI, SchemaType } from "@google/generative-ai";
-import { GoogleAIFileManager } from "@google/generative-ai/server";
 import admin from "firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { getDownloadURL } from "firebase-admin/storage";
 import { logger } from "firebase-functions";
 import { onCallGenkit } from "firebase-functions/https";
 import * as z from "zod";
-import { ai } from "../utils/genkit";
+import {
+  ai,
+  anthropicAPIKey,
+  claudeGenerationConfig,
+  claudeModelName,
+} from "../utils/genkit";
 import { currentAuthUID } from "../utils/currentAuthUID";
 import {
   missingUserErrorMessage,
@@ -21,11 +24,6 @@ import {
 } from "../utils/premium";
 import { DataResponseSchema, ErrorResponseSchema } from "../../entity/response";
 import { UserAIUsageData } from "../../entity/ai_usage";
-import fs from "fs";
-import { defineSecret } from "firebase-functions/params";
-
-/// Gemini API Key。Secret Manager 経由で取得する。
-const googleAIApiKey = defineSecret("GOOGLE_GENAI_API_KEY");
 
 const ResponseSchema = z.union([
   DataResponseSchema.extend({
@@ -36,17 +34,17 @@ const ResponseSchema = z.union([
   ErrorResponseSchema,
 ]);
 
-/** サポートする画像MIME typeの集合。 */
-const allowedMimeTypes = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/heic",
-  "image/heif",
-]);
+/** AI構造化出力のスキーマ。何も読み取れなかった時は空配列になる。 */
+const ShoppingListItemsSchema = z.object({
+  shoppingListItems: z.array(z.string()),
+});
 
-/** 画像の最大バイトサイズ（10MB）。 */
-const maxImageBytes = 10 * 1024 * 1024;
+/**
+ * 画像の最大バイトサイズ。
+ * Claude API が受け取れる画像は base64 にした後で 10MB までで (https://platform.claude.com/docs/en/build-with-claude/vision)、
+ * base64 は元の 4/3 倍になるため、元のバイト数ではその 3/4 にする。
+ */
+const maxImageBytes = 7_500_000;
 
 /** 無料ユーザーのAI画像認識月次上限。 */
 const freeMonthlyImageRecognitionLimit = 5;
@@ -65,15 +63,25 @@ interface GroupData {
   memberUserIDs: string[];
 }
 
-// 一時ファイルを削除する関数
-async function cleanupTemporaryImage(filePath: string): Promise<void> {
-  try {
-    const bucket = admin.storage().bucket();
-    await bucket.file(filePath).delete();
-    logger.info(`Cleaned up temporary file: ${filePath}`);
-  } catch (error) {
-    logger.error(`Error cleaning up file ${filePath}:`, error);
+/**
+ * 画像の先頭のバイト列から MIME type を返す。Claude API が受け取れる JPEG・PNG・WebP 以外は null。
+ * クライアントは元のファイルの拡張子から決めた mimeType を送るが、中身は常に JPEG に変換している。
+ * Claude API は media_type と中身が違う画像を拒否するため、申告値ではなく中身で決める。
+ */
+function detectImageMimeType(imageBytes: Buffer): string | null {
+  if (imageBytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) {
+    return "image/jpeg";
   }
+  if (imageBytes.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))) {
+    return "image/png";
+  }
+  if (
+    imageBytes.toString("latin1", 0, 4) === "RIFF" &&
+    imageBytes.toString("latin1", 8, 12) === "WEBP"
+  ) {
+    return "image/webp";
+  }
+  return null;
 }
 
 /**
@@ -91,7 +99,7 @@ async function cleanupTemporaryImage(filePath: string): Promise<void> {
  *
  * ## 制限
  * - 認証必須。本人の users の文書が無い (アカウントを削除した) 時は NG を返し、利用回数を書かず AI も呼ばない
- * - 画像: JPEG/PNG/WebP/HEIC/HEIF、10MB以下
+ * - 画像: JPEG/PNG/WebP、7.5MB以下
  * - 月次利用上限: 無料5回、プレミアム50回（UTC基準）
  * - groupID / shoppingListID（任意・両方セットで指定）: 指定すると生成に使った
  *   元画像を買い物リストに保存する（Issue #530）。グループメンバーのみ。
@@ -101,6 +109,7 @@ const generateShoppingListItemsFromImageFlow = ai.defineFlow(
   {
     name: "generateShoppingListItemsFromImage",
     inputSchema: z.object({
+      // 配布済みのクライアントが送る。画像の形式は中身から決めるため参照しない。
       mimeType: z.string(),
       base64Image: z.string(),
       // 元画像の保存先の買い物リスト。旧バージョンのクライアントは送らないため optional。
@@ -115,8 +124,7 @@ const generateShoppingListItemsFromImageFlow = ai.defineFlow(
     groupID?: string;
     shoppingListID?: string;
   }) => {
-    const { mimeType, base64Image, groupID, shoppingListID } = input;
-    const tempFilePath: string | null = null;
+    const { base64Image, groupID, shoppingListID } = input;
 
     // 認証チェック（クライアントからの回避を防ぐため Function 側で強制）
     const uid = currentAuthUID();
@@ -127,17 +135,9 @@ const generateShoppingListItemsFromImageFlow = ai.defineFlow(
       };
     }
 
-    // メンテナンス中は Gemini を呼ぶ前に断る (利用回数も数えない)。
+    // メンテナンス中は Claude を呼ぶ前に断る (利用回数も数えない)。
     // 状態を読めない時は通常どおり動かす (castle の service-maintenance-setup skill)
     await assertNotInMaintenance(readMaintenanceState);
-
-    // 入力検証: MIME type
-    if (!allowedMimeTypes.has(mimeType)) {
-      return {
-        result: "NG" as const,
-        error: { message: "画像形式がサポートされていません" },
-      };
-    }
 
     // 入力検証: 画像サイズ
     const imageBytes = Buffer.from(base64Image, "base64");
@@ -145,6 +145,15 @@ const generateShoppingListItemsFromImageFlow = ai.defineFlow(
       return {
         result: "NG" as const,
         error: { message: "画像サイズが制限を超えています" },
+      };
+    }
+
+    // 入力検証: 画像の形式
+    const imageMimeType = detectImageMimeType(imageBytes);
+    if (imageMimeType == null) {
+      return {
+        result: "NG" as const,
+        error: { message: "画像形式がサポートされていません" },
       };
     }
 
@@ -252,93 +261,27 @@ const generateShoppingListItemsFromImageFlow = ai.defineFlow(
       };
     }
 
-    // Secret Manager から API Key を取得し、Gemini クライアントを初期化する
-    const apiKey = googleAIApiKey.value();
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const fileManager = new GoogleAIFileManager(apiKey);
-    const model = genAI.getGenerativeModel({
-      // モデル選定の根拠は utils/genkit.ts のコメント。
-      model: "gemini-3.1-flash-lite",
-    });
-    // gemini-2.0-flash 提供終了に伴い gemini-2.5-flash へ移行した（2026-06）。
-    // 2.5 Flash は thinking がデフォルト ON で、thinking トークンが maxOutputTokens を
-    // 消費し、function call が args 空（{}）の状態で返る事象が発生した。
-    // gemini-3.1-flash-lite は既定の呼び出しで thinking トークンを消費しなかった
-    // (2026-10-24 実測) が、既定の変更に左右されないよう thinkingBudget: 0 で
-    // thinking の無効化を明示し、出力トークンを抽出結果に充てる。
-    // 旧 SDK(@google/generative-ai 0.24) の GenerationConfig 型には thinkingConfig が
-    // 無いが、generationConfig は REST API へ素通しで転送されるため実行時に有効。
-    const generationConfig = {
-      temperature: 1,
-      topP: 0.95,
-      topK: 40,
-      maxOutputTokens: 8192,
-      responseMimeType: "text/plain",
-      thinkingConfig: { thinkingBudget: 0 },
-    };
-
     try {
-      const imageFile = await uploadBase64ImageToGemini(
-        fileManager,
-        base64Image,
-        mimeType
-      );
-
-      const chatSession = await model.startChat({
-        generationConfig,
-        history: [
+      const generation = await ai.generate({
+        model: claudeModelName,
+        config: claudeGenerationConfig,
+        prompt: [
           {
-            role: "user",
-            parts: [
-              {
-                fileData: {
-                  mimeType: imageFile.mimeType,
-                  fileUri: imageFile.uri,
-                },
-              },
-              {
-                text: "この画像の手書きの箇条書きの買い物リストの内容を文字列の配列で出力してください。内容は買い物リストです",
-              },
-            ],
+            media: {
+              url: `data:${imageMimeType};base64,${imageBytes.toString("base64")}`,
+              contentType: imageMimeType,
+            },
+          },
+          {
+            text: "この画像の手書きの箇条書きの買い物リストの内容を文字列の配列で出力してください。内容は買い物リストです",
           },
         ],
-        tools: [
-          {
-            functionDeclarations: [
-              {
-                name: "generateShoppingListItemsFromImage",
-                description:
-                  "この画像の手書きの箇条書きの買い物リストの内容を文字列の配列で出力してください。内容は買い物リストです",
-                parameters: {
-                  type: SchemaType.OBJECT,
-                  properties: {
-                    shoppingListItems: {
-                      type: SchemaType.ARRAY,
-                      items: {
-                        type: SchemaType.STRING,
-                      },
-                    },
-                  },
-                },
-              },
-            ],
-          },
-        ],
+        output: { schema: ShoppingListItemsSchema },
       });
-
-      const result = await chatSession.sendMessage(""); //空文字列を送信
-      const functionCalls = result.response.functionCalls();
-      if (!functionCalls || functionCalls.length === 0) {
-        throw new Error("Function call not found");
+      const parsedOutput = ShoppingListItemsSchema.safeParse(generation.output);
+      if (!parsedOutput.success) {
+        throw new Error("Invalid model output payload");
       }
-      // 画像から何も読み取れなかった場合、モデルは function call を返しつつ args を
-      // 空（{}）にすることがある。その場合 shoppingListItems は undefined になり、
-      // そのまま返すと JSON 化で data: {} となって outputSchema の必須
-      // shoppingListItems 検証に失敗し、クライアントへ INTERNAL が返る。
-      // 「読み取り 0 件」として空配列にフォールバックする。
-      const shoppingListItems =
-        (functionCalls[0].args as { shoppingListItems?: string[] })
-          .shoppingListItems ?? [];
 
       // 生成に使った元画像を買い物リストに保存する（Issue #530）。
       // 主目的のアイテム抽出を巻き添えにしないため、保存の失敗はログに残して
@@ -364,9 +307,7 @@ const generateShoppingListItemsFromImageFlow = ai.defineFlow(
       return {
         result: "OK",
         status: 200,
-        data: {
-          shoppingListItems,
-        },
+        data: parsedOutput.data,
       } as z.infer<typeof ResponseSchema>;
     } catch (error) {
       // 機密データ（base64Image / APIキー）はログに出力しない
@@ -385,11 +326,6 @@ const generateShoppingListItemsFromImageFlow = ai.defineFlow(
               : "買い物リストの生成に失敗しました",
         },
       } as z.infer<typeof ResponseSchema>;
-    } finally {
-      // 一時ファイルのクリーンアップ
-      if (tempFilePath) {
-        await cleanupTemporaryImage(tempFilePath);
-      }
     }
   }
 );
@@ -397,7 +333,7 @@ const generateShoppingListItemsFromImageFlow = ai.defineFlow(
 module.exports = onCallGenkit(
   {
     authPolicy: appAuthPolicy("generateShoppingListItemsFromImage"),
-    secrets: [googleAIApiKey, revenueCatSecretApiKey],
+    secrets: [anthropicAPIKey, revenueCatSecretApiKey],
   },
   generateShoppingListItemsFromImageFlow
 );
@@ -475,33 +411,5 @@ async function saveSourceImage({
         .delete({ ignoreNotFound: true });
     }
     await excessDoc.ref.delete();
-  }
-}
-
-async function uploadBase64ImageToGemini(
-  fileManager: GoogleAIFileManager,
-  base64Image: string,
-  mimeType: string
-) {
-  // base64データをデコードして一時ファイルに保存
-  const buffer = Buffer.from(base64Image, "base64");
-  const tempFilePath = `/tmp/image.${mimeType.split("/")[1]}`; // 一時ファイルパス
-
-  await new Promise<void>((resolve, reject) => {
-    fs.writeFile(tempFilePath, buffer, (err) => {
-      if (err) reject(err);
-      else resolve();
-    });
-  });
-
-  try {
-    const uploadResult = await fileManager.uploadFile(tempFilePath, {
-      mimeType,
-      displayName: "uploaded_image",
-    });
-    return uploadResult.file;
-  } catch (error) {
-    logger.error("Error uploading image to Gemini");
-    throw error;
   }
 }

@@ -22,5 +22,5 @@ owner が `service-maintenance on shoppinglist` を実行した間、アプリ�
 
 ## 制約
 
-- サーバーの Gemini を呼ぶ Functions (`categorizeShoppingListItems`・`generateShoppingListItemsFromImage`・`generateShoppingListItemsFromURL`) も、メンテナンス中は `unavailable` のエラーで断る (`firebase/functions/src/functions/utils/maintenance.ts`)
+- サーバーの Claude を呼ぶ Functions (`categorizeShoppingListItems`・`generateShoppingListItemsFromImage`・`generateShoppingListItemsFromURL`) も、メンテナンス中は `unavailable` のエラーで断る (`firebase/functions/src/functions/utils/maintenance.ts`)
 - 検証用のビルドだけ、dart-define `MAINTENANCE_STATE_URL` で読む先を手元のサーバーに差し替える。本番の状態を検証のために切り替えない
