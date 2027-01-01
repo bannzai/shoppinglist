@@ -66,9 +66,9 @@ interface GroupData {
 /**
  * 画像の先頭のバイト列から MIME type を返す。Claude API が受け取れる JPEG・PNG・WebP 以外は null。
  * クライアントは元のファイルの拡張子から決めた mimeType を送るが、中身は常に JPEG に変換している。
- * Claude API は media_type と中身が違う画像を拒否するため、申告値ではなく中身で決める。
+ * Claude API には中身と一致する media_type を渡すため、申告値ではなく中身で決める。
  */
-function detectImageMimeType(imageBytes: Buffer): string | null {
+function detectImageMIMEType(imageBytes: Buffer): string | null {
   if (imageBytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) {
     return "image/jpeg";
   }
@@ -149,8 +149,8 @@ const generateShoppingListItemsFromImageFlow = ai.defineFlow(
     }
 
     // 入力検証: 画像の形式
-    const imageMimeType = detectImageMimeType(imageBytes);
-    if (imageMimeType == null) {
+    const imageMIMEType = detectImageMIMEType(imageBytes);
+    if (imageMIMEType == null) {
       return {
         result: "NG" as const,
         error: { message: "画像形式がサポートされていません" },
@@ -262,25 +262,28 @@ const generateShoppingListItemsFromImageFlow = ai.defineFlow(
     }
 
     try {
-      const generation = await ai.generate({
-        model: claudeModelName,
-        config: claudeGenerationConfig,
-        prompt: [
-          {
-            media: {
-              url: `data:${imageMimeType};base64,${imageBytes.toString("base64")}`,
-              contentType: imageMimeType,
-            },
-          },
-          {
-            text: "この画像の手書きの箇条書きの買い物リストの内容を文字列の配列で出力してください。内容は買い物リストです",
-          },
-        ],
-        output: { schema: ShoppingListItemsSchema },
-      });
-      const parsedOutput = ShoppingListItemsSchema.safeParse(generation.output);
+      const parsedOutput = ShoppingListItemsSchema.safeParse(
+        (
+          await ai.generate({
+            model: claudeModelName,
+            config: claudeGenerationConfig,
+            prompt: [
+              {
+                media: {
+                  url: `data:${imageMIMEType};base64,${imageBytes.toString("base64")}`,
+                  contentType: imageMIMEType,
+                },
+              },
+              {
+                text: "この画像の手書きの箇条書きの買い物リストの内容を文字列の配列で出力してください。内容は買い物リストです",
+              },
+            ],
+            output: { schema: ShoppingListItemsSchema },
+          })
+        ).output
+      );
       if (!parsedOutput.success) {
-        throw new Error("Invalid model output payload");
+        throw new Error("買い物リストの生成に失敗しました");
       }
 
       // 生成に使った元画像を買い物リストに保存する（Issue #530）。

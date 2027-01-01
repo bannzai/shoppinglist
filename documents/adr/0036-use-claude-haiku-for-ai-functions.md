@@ -24,7 +24,7 @@ Accepted (supersedes [[0020-gemini-2.5-flash-for-image-and-url-recognition]])
 
 - 写真の読み取りも GenKit の `ai.generate` と構造化出力にそろえ、Google の SDK と一時ファイルのアップロードをなくす
 - `effort` は `low` にする。Haiku 5.5 は思考が既定で有効で `effort` の既定は `medium` (https://platform.claude.com/docs/en/build-with-claude/effort )。抽出と分類は軽い作業のため下げる
-- 写真の形式は、クライアントの申告ではなく中身の先頭のバイト列で決める。クライアントは中身を常に JPEG に変換し、`mimeType` は元のファイルの拡張子から決めて送る。Claude API は申告と中身が違う画像を拒否する
+- 写真の形式は、クライアントの申告ではなく中身の先頭のバイト列で決める。クライアントは中身を常に JPEG に変換し、`mimeType` は元のファイルの拡張子から決めて送る。申告と中身が違う画像を Claude API がどう扱うかは公式の文書に記述が無く未確認のため、一致させて渡す
 - HEIC・HEIF は受け付けない。Claude API が対応する形式に無く (https://platform.claude.com/docs/en/build-with-claude/vision )、クライアントは JPEG しか送らない
 
 ### 実測

@@ -7,16 +7,17 @@ export const anthropicAPIKey = defineSecret("ANTHROPIC_API_KEY");
 
 /**
  * 写真・URL の読み取りとカテゴリ分けに使うモデル。
- * 選定の根拠 (読み取りの実測と料金) は documents/adr/0036-use-claude-haiku-for-ai-functions.md。
+ * 選定の根拠は documents/adr/0036-use-claude-haiku-for-ai-functions.md。
  */
 export const claudeModelName = "anthropic/claude-haiku-5-5";
 
 /** Claude を呼ぶ時の生成の設定。 */
 export const claudeGenerationConfig = {
   // 思考と回答の合計の上限。上限の 100 件のカテゴリ分けが途中で切れず、
-  // ストリーミングなしの呼び出しが SDK の時間切れにならない大きさにする。
+  // @anthropic-ai/sdk がストリーミングなしの呼び出しを断る大きさ (client.js の
+  // calculateNonstreamingTimeout で約 21,333) より小さくする。
   maxOutputTokens: 16000,
-  // 抽出と分類は軽い作業のため最小にする。実測は claudeModelName の ADR。
+  // 抽出と分類は軽い作業のため最小にする。
   output_config: { effort: "low" as const },
 };
 

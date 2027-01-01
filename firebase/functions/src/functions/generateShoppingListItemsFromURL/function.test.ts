@@ -55,7 +55,7 @@ jest.mock("../utils/genkit", () => ({
     generate: (...args: unknown[]) => mockGenerate(...args),
   },
   claudeModelName: "anthropic/claude-haiku-5-5",
-  claudeGenerationConfig: {},
+  claudeGenerationConfig: { maxOutputTokens: 123 },
   anthropicAPIKey: {},
 }));
 
@@ -219,7 +219,10 @@ describe("generateShoppingListItemsFromURL", () => {
     );
     expect(txSet).not.toHaveBeenCalled();
     expect(mockGenerate).toHaveBeenCalledWith(
-      expect.objectContaining({ model: "anthropic/claude-haiku-5-5" })
+      expect.objectContaining({
+        model: "anthropic/claude-haiku-5-5",
+        config: { maxOutputTokens: 123 },
+      })
     );
   });
 

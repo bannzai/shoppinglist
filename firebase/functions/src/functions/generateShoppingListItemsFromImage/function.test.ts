@@ -78,7 +78,7 @@ jest.mock("../utils/genkit", () => ({
     generate: (...args: unknown[]) => mockGenerate(...args),
   },
   claudeModelName: "anthropic/claude-haiku-5-5",
-  claudeGenerationConfig: {},
+  claudeGenerationConfig: { maxOutputTokens: 123 },
   anthropicAPIKey: {},
 }));
 
@@ -216,7 +216,10 @@ describe("generateShoppingListItemsFromImage", () => {
     );
     expect(txSet).not.toHaveBeenCalled();
     expect(mockGenerate).toHaveBeenCalledWith(
-      expect.objectContaining({ model: "anthropic/claude-haiku-5-5" })
+      expect.objectContaining({
+        model: "anthropic/claude-haiku-5-5",
+        config: { maxOutputTokens: 123 },
+      })
     );
   });
 
@@ -334,7 +337,7 @@ describe("generateShoppingListItemsFromImage", () => {
     });
 
     expect(result.result).toBe("NG");
-    expect(result.error.message).toBe("Invalid model output payload");
+    expect(result.error.message).toBe("買い物リストの生成に失敗しました");
   });
 
   test.each([
@@ -343,7 +346,7 @@ describe("generateShoppingListItemsFromImage", () => {
     ["WebP", [...Buffer.from("RIFF\0\0\0\0WEBP", "latin1")], "image/webp"],
   ])(
     "正常系: %s は申告された mimeType ではなく中身の形式で Claude に送る",
-    async (_name, bytes, expectedMimeType) => {
+    async (_name, bytes, expectedMIMEType) => {
       mockCurrentContext.mockReturnValue({ auth: { uid: "user-1" } });
       setupUsageTransaction();
       setupFirestoreMocks({ id: "aiUsageRef" });
@@ -357,8 +360,8 @@ describe("generateShoppingListItemsFromImage", () => {
       expect(result.result).toBe("OK");
       expect(mockGenerate.mock.calls[0][0].prompt[0]).toEqual({
         media: {
-          url: `data:${expectedMimeType};base64,${base64Image}`,
-          contentType: expectedMimeType,
+          url: `data:${expectedMIMEType};base64,${base64Image}`,
+          contentType: expectedMIMEType,
         },
       });
     }
@@ -369,6 +372,10 @@ describe("generateShoppingListItemsFromImage", () => {
     ["PDF", [...Buffer.from("%PDF-1.7", "latin1")]],
     ["JPEG に似た先頭 2 バイトだけの列", [0xff, 0xd8, 0x00, 0xe0]],
     ["PNG に似た MNG", [0x8a, 0x4d, 0x4e, 0x47]],
+    [
+      "WebP の印が RIFF の後に無いデータ",
+      [...Buffer.from("XXXX\0\0\0\0WEBP", "latin1")],
+    ],
     ["WebP と同じ RIFF の WAV", [...Buffer.from("RIFF\0\0\0\0WAVE", "latin1")]],
   ])(
     "異常系: 中身が %s の時は利用回数を数えずエラーになる",
