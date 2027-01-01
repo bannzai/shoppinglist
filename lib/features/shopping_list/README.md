@@ -79,6 +79,10 @@
   AI 認識し、1枚ごとに画像認識の利用回数を1回消費する。途中の1枚で失敗した場合は
   以降の生成を打ち切り、エラー表示のうえ抽出済み候補のみ review sheet にかける。
   カメラ撮影は従来どおり1枚ずつ。
+- review sheet（`ai_review_sheet.dart`）は、AI 認識に成功した写真を候補の上に表示し、
+  候補と見比べて確認できるようにする（Issue #885）。複数枚は横スクロール、タップで
+  ピンチズーム可能な拡大表示。端末上の写真をそのまま使い、保存済みの画像は取得しない。
+  URL からの抽出では写真の領域を出さない。
 - 保存はサーバー側（`generateShoppingListItemsFromImage` Function）が生成成功時に行う。
   画像本体: Storage `groups/{groupID}/shoppingLists/{shoppingListID}/sourceImages/{sourceImageID}.jpeg`、
   メタデータ: Firestore の `sourceImages` サブコレクション（`GroupShoppingListSourceImage`）。

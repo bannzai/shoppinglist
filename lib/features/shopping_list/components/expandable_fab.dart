@@ -419,60 +419,32 @@ class ExpandableFab extends HookConsumerWidget {
     required String? currentUserID,
   }) async {
     aiProcessingNotifier.start(AIProcessingType.image);
-    final rawItems = <String>[];
-    Object? generationError;
-    StackTrace? generationStackTrace;
+    final PhotoRecognitionResult result;
     try {
-      // pickMultiImage(limit:) はプラットフォームによって上限が効かないことが
-      // あるため、元画像の保存上限（5枚）にクライアント側でも絞る。
-      for (final photo in photos.take(maxShoppingListSourceImageCount)) {
-        try {
-          final file = File(photo.path);
-          final base64Image = await base64CompressImage(file);
-          // 生成に使った元画像はサーバー側で買い物リストに保存される（Issue #530）。
-          rawItems.addAll(
-            await functions.generateShoppingListItemsFromImage(
+      result = await recognizePhotos(
+        photos: [for (final photo in photos) File(photo.path)],
+        // 生成に使った元画像はサーバー側で買い物リストに保存される（Issue #530）。
+        generateItems:
+            (file) async => functions.generateShoppingListItemsFromImage(
               mimeType: mimeType(file),
-              base64Image: base64Image,
+              base64Image: await base64CompressImage(file),
               groupID: groupID,
               shoppingListID: shoppingListID,
             ),
-          );
-        } catch (e, st) {
-          // 月次利用回数の上限など、1枚目の失敗理由は残りの枚数でも解消しない
-          // ことが多いため、以降の生成は打ち切って利用回数の消費を止める。
-          generationError = e;
-          generationStackTrace = st;
-          break;
-        }
-      }
+      );
     } finally {
       aiProcessingNotifier.end();
     }
     if (!context.mounted) {
       return;
     }
-    if (generationError != null) {
-      showErrorSnackBar(context, generationError, generationStackTrace);
-      // 失敗前の画像から抽出済みの候補が1件もなければ review sheet は開かない。
-      if (rawItems.isEmpty) {
-        return;
-      }
-    }
-    // 既存アイテムに存在しない候補だけ review sheet にかける。
-    // 候補が空（画像から読み取れなかった／すべて既存）でも review sheet を開き、
-    // 「候補がありませんでした」を表示して画像が読み取れたか判断できるようにする。
-    await reviewAndAddAICandidates(
+    await reviewRecognizedPhotos(
       context: context,
+      result: result,
       addShoppingListItem: addShoppingListItem,
       shoppingListID: shoppingListID,
       userID: currentUserID!,
       shoppingListItems: shoppingListItems,
-      candidateNames:
-          rawItems
-              .where((e) => !shoppingListItems.any((item) => item.message == e))
-              .toList(),
-      source: 'image',
     );
   }
 
@@ -553,8 +525,91 @@ class ExpandableFab extends HookConsumerWidget {
   }
 }
 
+/// [recognizePhotos] の結果。
+///
+/// - `itemNames`: 読み取れたアイテム名。写真の順に並ぶ
+/// - `recognizedPhotos`: 読み取りに成功した写真。アイテム名が 0 件だった写真を含む
+/// - `error` / `stackTrace`: 読み取りを打ち切った失敗。すべて成功した時は null
+typedef PhotoRecognitionResult =
+    ({
+      List<String> itemNames,
+      List<File> recognizedPhotos,
+      Object? error,
+      StackTrace? stackTrace,
+    });
+
+/// [photos] を順に [generateItems] に渡してアイテム名を読み取る。
+/// 元画像の保存上限 [maxShoppingListSourceImageCount] を超えた分は読み取らない。
+/// 途中で失敗した時は、残りを読み取らずに、それまでの結果と失敗を返す。
+Future<PhotoRecognitionResult> recognizePhotos({
+  required List<File> photos,
+  required Future<List<String>> Function(File file) generateItems,
+}) async {
+  final itemNames = <String>[];
+  final recognizedPhotos = <File>[];
+  // pickMultiImage(limit:) はプラットフォームによって上限が効かないことが
+  // あるため、クライアント側でも絞る。
+  for (final photo in photos.take(maxShoppingListSourceImageCount)) {
+    try {
+      itemNames.addAll(await generateItems(photo));
+      recognizedPhotos.add(photo);
+    } catch (e, st) {
+      // 月次利用回数の上限など、1枚目の失敗理由は残りの枚数でも解消しない
+      // ことが多いため、以降の生成は打ち切って利用回数の消費を止める。
+      return (
+        itemNames: itemNames,
+        recognizedPhotos: recognizedPhotos,
+        error: e,
+        stackTrace: st,
+      );
+    }
+  }
+  return (
+    itemNames: itemNames,
+    recognizedPhotos: recognizedPhotos,
+    error: null,
+    stackTrace: null,
+  );
+}
+
+/// [recognizePhotos] の [result] を、読み取りに成功した写真とともに review sheet にかける。
+/// 失敗があれば SnackBar で知らせ、その時にアイテム名が 1 件も無ければ review sheet を開かない。
+Future<void> reviewRecognizedPhotos({
+  required BuildContext context,
+  required PhotoRecognitionResult result,
+  required AddShoppingListItem addShoppingListItem,
+  required String shoppingListID,
+  required String userID,
+  required List<GroupShoppingListItem> shoppingListItems,
+}) async {
+  final error = result.error;
+  if (error != null) {
+    showErrorSnackBar(context, error, result.stackTrace);
+    // 失敗前の画像から抽出済みの候補が1件もなければ review sheet は開かない。
+    if (result.itemNames.isEmpty) {
+      return;
+    }
+  }
+  // 既存アイテムに存在しない候補だけ review sheet にかける。
+  // 候補が空（画像から読み取れなかった／すべて既存）でも review sheet を開き、
+  // 「候補がありませんでした」を表示して画像が読み取れたか判断できるようにする。
+  await reviewAndAddAICandidates(
+    context: context,
+    addShoppingListItem: addShoppingListItem,
+    shoppingListID: shoppingListID,
+    userID: userID,
+    shoppingListItems: shoppingListItems,
+    candidateNames:
+        result.itemNames
+            .where((e) => !shoppingListItems.any((item) => item.message == e))
+            .toList(),
+    sourcePhotos: result.recognizedPhotos,
+    source: 'image',
+  );
+}
+
 /// AI 抽出候補を review sheet（プレビュー）にかけ、確定した選択分をリストへ追加する。
-/// 写真 / URL フロー共通の確定処理。
+/// 写真 / URL フロー共通の確定処理。[sourcePhotos] は [showAIReviewSheet] にそのまま渡す。
 ///
 /// review sheet 表示中に呼び出し元 widget は unmount され得る（画面遷移・リスト切替等。
 /// URL ダイアログは sheet 表示前に pop 済み）。unmount 後に WidgetRef を使うと
@@ -567,11 +622,13 @@ Future<void> reviewAndAddAICandidates({
   required String userID,
   required List<GroupShoppingListItem> shoppingListItems,
   required List<String> candidateNames,
+  required List<File> sourcePhotos,
   required String source,
 }) async {
   final reviewed = await showAIReviewSheet(
     context: context,
     rawNames: candidateNames,
+    sourcePhotos: sourcePhotos,
     source: source,
   );
   if (reviewed == null) {
@@ -737,6 +794,7 @@ class _URLInputDialog extends HookConsumerWidget {
                       userID: currentUserID!,
                       shoppingListItems: shoppingListItems,
                       candidateNames: candidates,
+                      sourcePhotos: const [],
                       source: 'url',
                     );
                   },

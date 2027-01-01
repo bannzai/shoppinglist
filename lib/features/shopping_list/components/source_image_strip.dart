@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shoppinglist/components/image/storage_image.dart';
+import 'package:shoppinglist/components/image/zoomable_image_dialog.dart';
 import 'package:shoppinglist/entity/group_shopping_list_source_image.dart';
 import 'package:shoppinglist/provider/source_image.dart';
 import 'package:shoppinglist/utils/logger/analytics.dart';
@@ -62,7 +63,16 @@ class SourceImageStrip extends ConsumerWidget {
                     'sourceImageID': sourceImage.id,
                   },
                 );
-                _showFullScreenSourceImage(context, sourceImage: sourceImage);
+                showZoomableImageDialog(
+                  context: context,
+                  imageBuilder:
+                      ({required width, required height}) => StorageImage(
+                        storagePath: sourceImage.storagePath,
+                        width: width,
+                        height: height,
+                        fit: BoxFit.contain,
+                      ),
+                );
               },
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(8),
@@ -76,31 +86,6 @@ class SourceImageStrip extends ConsumerWidget {
           },
         ),
       ),
-    );
-  }
-
-  /// 元画像をピンチズーム可能なダイアログで拡大表示する。
-  void _showFullScreenSourceImage(
-    BuildContext context, {
-    required GroupShoppingListSourceImage sourceImage,
-  }) {
-    showDialog(
-      context: context,
-      builder: (dialogContext) {
-        return Dialog(
-          insetPadding: const EdgeInsets.all(16),
-          child: InteractiveViewer(
-            maxScale: 5,
-            child: StorageImage(
-              storagePath: sourceImage.storagePath,
-              width: double.infinity,
-              // 縦長の手書きメモ写真も全体が収まるよう画面高の6割を確保する。
-              height: MediaQuery.sizeOf(dialogContext).height * 0.6,
-              fit: BoxFit.contain,
-            ),
-          ),
-        );
-      },
     );
   }
 }

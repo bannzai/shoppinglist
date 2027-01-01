@@ -3,7 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shoppinglist/features/previews/preview_app.dart';
 import 'package:shoppinglist/features/previews/previews_page.dart';
+import 'package:shoppinglist/features/previews/screens/ai_review_sheet_preview.dart';
+import 'package:shoppinglist/l10n/l10n.dart';
+import 'package:shoppinglist/style/theme.dart';
 import 'package:shoppinglist/style/tokens.dart';
+import '../../helpers/localized_test_app.dart';
+import '../../helpers/pump_until_found.dart';
 
 void main() {
   testWidgets('PreviewApp provides AppThemeExtension', (tester) async {
@@ -47,5 +52,38 @@ void main() {
       );
       expect(find.text(entry), findsOneWidget);
     }
+  });
+
+  for (final photoCount in const [0, 1, 3]) {
+    testWidgets('AIReviewSheetPreview は写真 $photoCount 枚のシートを開く', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        await tester.pumpWidget(
+          localizedTestApp(
+            theme: buildAppTheme(accent: AccentPreset.shu),
+            home: AIReviewSheetPreview(photoCount: photoCount),
+          ),
+        );
+        // 写真の書き出しは実際のファイル入出力のため、シートが開くまで待つ。
+        await pumpUntilFound(tester, finder: find.byType(BottomSheet));
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byType(Image), findsNWidgets(photoCount));
+    });
+  }
+
+  testWidgets('PreviewApp はローカライズ文字列を使う画面を表示できる', (tester) async {
+    await tester.pumpWidget(const ProviderScope(child: PreviewApp()));
+
+    expect(
+      Localizations.of<AppLocalizations>(
+        tester.element(find.byType(PreviewsPage)),
+        AppLocalizations,
+      ),
+      isNotNull,
+    );
   });
 }

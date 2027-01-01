@@ -151,7 +151,15 @@ final _previewEntries = <_PreviewEntry>[
   ),
   _PreviewEntry(
     title: 'AIReviewSheet',
-    builder: (_) => const AIReviewSheetPreview(),
+    builder: (_) => const AIReviewSheetPreview(photoCount: 0),
+  ),
+  _PreviewEntry(
+    title: 'AIReviewSheetWithPhoto',
+    builder: (_) => const AIReviewSheetPreview(photoCount: 1),
+  ),
+  _PreviewEntry(
+    title: 'AIReviewSheetWithPhotos',
+    builder: (_) => const AIReviewSheetPreview(photoCount: 3),
   ),
   _PreviewEntry(
     title: 'AICategorizeSheet',
