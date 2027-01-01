@@ -56,14 +56,20 @@ jest.mock("../utils/genkit", () => ({
   },
   claudeModelName: "anthropic/claude-haiku-5-5",
   claudeGenerationConfig: { maxOutputTokens: 123 },
-  anthropicAPIKey: {},
+  anthropicAPIKey: { name: "ANTHROPIC_API_KEY" },
 }));
 
 // メンテナンス中の判定 (firebase-functions/v2/https は同じファイルに解決される) が実物の HttpsError を使うため、
+/** onCallGenkit に渡された、Function の公開の設定。 */
+let mockCallableOptions: any;
+
 // onCallGenkit だけを差し替える
 jest.mock("firebase-functions/https", () => ({
   ...jest.requireActual("firebase-functions/https"),
-  onCallGenkit: (_opts: any, flow: any) => flow,
+  onCallGenkit: (options: any, flow: any) => {
+    mockCallableOptions = options;
+    return flow;
+  },
 }));
 
 jest.mock("../utils/authPolicy", () => ({
@@ -180,6 +186,12 @@ function setupTransactionMock(
 }
 
 describe("generateShoppingListItemsFromURL", () => {
+  test("Claude の API キーの secret を読める設定で公開する", () => {
+    expect(mockCallableOptions.secrets).toContainEqual({
+      name: "ANTHROPIC_API_KEY",
+    });
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
     // デフォルト: メンテナンス中でない
@@ -222,6 +234,7 @@ describe("generateShoppingListItemsFromURL", () => {
       expect.objectContaining({
         model: "anthropic/claude-haiku-5-5",
         config: { maxOutputTokens: 123 },
+        output: { schema: expect.anything() },
       })
     );
   });

@@ -23,23 +23,17 @@ import {
 } from "../utils/premium";
 import { DataResponseSchema, ErrorResponseSchema } from "../../entity/response";
 import { UserAIUsageData } from "../../entity/ai_usage";
+import { ShoppingListItemsSchema } from "../../entity/shopping_list_items";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import * as https from "node:https";
 
 const ResponseSchema = z.union([
   DataResponseSchema.extend({
-    data: z.object({
-      shoppingListItems: z.array(z.string()),
-    }),
+    data: ShoppingListItemsSchema,
   }),
   ErrorResponseSchema,
 ]);
-
-/** AI構造化出力のスキーマ。 */
-const ShoppingListItemsSchema = z.object({
-  shoppingListItems: z.array(z.string()),
-});
 
 /** URL解析に使うモデル。環境変数で切り替え可能。既定値の根拠は claudeModelName のコメント。 */
 const urlRecognitionModel =
@@ -51,7 +45,10 @@ const maxURLLength = 2048;
 /** 取得するHTMLの最大バイトサイズ（5MB）。 */
 const maxHTMLBytes = 5 * 1024 * 1024;
 
-/** Claudeに送信するHTMLテキストの最大文字数。 */
+/**
+ * Claudeに送信するHTMLテキストの最大文字数。
+ * URL の読み取りを作った時 (#152) の値を引き継ぐ。この文字数での Claude のトークン数は未計測。
+ */
 const maxHTMLCharsForClaude = 100_000;
 
 /** HTMLフェッチのタイムアウト（ミリ秒）。 */

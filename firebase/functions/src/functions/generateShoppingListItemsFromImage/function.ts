@@ -24,20 +24,14 @@ import {
 } from "../utils/premium";
 import { DataResponseSchema, ErrorResponseSchema } from "../../entity/response";
 import { UserAIUsageData } from "../../entity/ai_usage";
+import { ShoppingListItemsSchema } from "../../entity/shopping_list_items";
 
 const ResponseSchema = z.union([
   DataResponseSchema.extend({
-    data: z.object({
-      shoppingListItems: z.array(z.string()),
-    }),
+    data: ShoppingListItemsSchema,
   }),
   ErrorResponseSchema,
 ]);
-
-/** AI構造化出力のスキーマ。何も読み取れなかった時は空配列になる。 */
-const ShoppingListItemsSchema = z.object({
-  shoppingListItems: z.array(z.string()),
-});
 
 /**
  * 画像の最大バイトサイズ。
