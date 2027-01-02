@@ -27,6 +27,7 @@ URL の読み取りとカテゴリ分けは `claude-haiku-5-5`、写真の読み
 - 写真の読み取りも GenKit の `ai.generate` と構造化出力にそろえ、Google の SDK と一時ファイルのアップロードをなくす
 - `effort` は `low` にする。Haiku 5.5 は思考が既定で有効で `effort` の既定は `medium` (https://platform.claude.com/docs/en/build-with-claude/effort )。抽出と分類は軽い作業のため下げる。写真の読み取りでは、Sonnet 5.6 を `medium` に上げても正しく読めた語は増えなかった
 - 写真の形式は、クライアントの申告ではなく中身の先頭のバイト列で決める。クライアントは中身を常に JPEG に変換し、`mimeType` は元のファイルの拡張子から決めて送る。Claude API は申告と中身が違う写真を 400 で断る (実測: 中身が JPEG の写真を `image/png` として送ると `The image was specified using the image/png media type, but the image appears to be a image/jpeg image`)
+- 受け付ける写真の大きさの上限を、10MB から下げる。Claude API の上限は base64 にした後の大きさで決まる (値と計算は `generateShoppingListItemsFromImage/function.ts` の `maxImageBytes`)。クライアントは長い辺 1000 ピクセルの JPEG に縮めてから送るため、アプリからの写真は上限に届かない
 - HEIC・HEIF は受け付けない。Claude API が対応する形式に無く (https://platform.claude.com/docs/en/build-with-claude/vision )、クライアントは JPEG しか送らない
 
 ### 実測
