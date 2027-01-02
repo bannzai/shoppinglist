@@ -1,17 +1,31 @@
 import { genkit } from "genkit";
-import { googleAI } from "@genkit-ai/googleai";
+import { anthropic } from "@genkit-ai/anthropic";
+import { defineSecret } from "firebase-functions/params";
+
+/** Claude API の API キー。Claude を呼ぶ Functions は onCallGenkit の secrets に指定する。 */
+export const anthropicAPIKey = defineSecret("ANTHROPIC_API_KEY");
+
+/**
+ * URL の読み取りとカテゴリ分けに使うモデル。
+ * 選定の根拠は documents/adr/0036-use-claude-haiku-for-ai-functions.md。
+ */
+export const textModelName = "anthropic/claude-haiku-5-5";
+
+/** Claude を呼ぶ時の生成の設定。 */
+export const claudeGenerationConfig = {
+  // 思考と回答の合計の上限。上限の 100 件のカテゴリ分けが途中で切れず、
+  // @anthropic-ai/sdk がストリーミングなしの呼び出しを断る大きさ (client.js の
+  // calculateNonstreamingTimeout で約 21,333) より小さくする。
+  maxOutputTokens: 16000,
+  // 抽出と分類は軽い作業のため最小にする。
+  output_config: { effort: "low" as const },
+};
 
 export const ai = genkit({
-  plugins: [googleAI()],
-  // Gemini を呼ぶ Functions のモデル選定の根拠 (Issue #703)。
-  // 商品名の抽出・カテゴリ分類は軽いタスクで、gemini-2.5-flash
-  // (入力 $0.30 / 出力 $2.50 per 1M tokens) は過剰なため Flash-Lite 系に下げる。
-  // 最安の gemini-2.5-flash-lite (入力 $0.10 / 出力 $0.40) は dev の API キーで
-  // 「no longer available to new users」の 404 になった (2026-10-24 実測) ため、
-  // 次に安い gemini-3.1-flash-lite (入力 $0.25 / 出力 $1.50) を使う。
-  // gemini-3.5-flash-lite は 2.5 Flash と同額で節約にならない。
-  // 出典: https://ai.google.dev/gemini-api/docs/pricing (2026-10-23 時点の Standard paid tier)
-  // gemini-3.1-flash-lite は 2027-05-07 に shutdown 予定のため、それまでに移行先を決める。
-  // 出典: https://ai.google.dev/gemini-api/docs/deprecations
-  model: "gemini-3.1-flash-lite",
+  plugins: [
+    // 全 Functions がこのファイルを読み込むが、ANTHROPIC_API_KEY が環境変数に入るのは
+    // secrets に指定した Functions の実行時だけ。キーが無いとプラグインは初期化で例外を投げるため、
+    // その時は false (呼び出しの時までキーを求めない) を渡す。
+    anthropic({ apiKey: process.env.ANTHROPIC_API_KEY || false }),
+  ],
 });

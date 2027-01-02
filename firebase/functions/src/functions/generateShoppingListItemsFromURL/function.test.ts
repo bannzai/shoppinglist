@@ -54,13 +54,22 @@ jest.mock("../utils/genkit", () => ({
     currentContext: mockCurrentContext,
     generate: (...args: unknown[]) => mockGenerate(...args),
   },
+  textModelName: "anthropic/claude-haiku-5-5",
+  claudeGenerationConfig: { maxOutputTokens: 123 },
+  anthropicAPIKey: { name: "ANTHROPIC_API_KEY" },
 }));
+
+/** onCallGenkit に渡された、Function の公開の設定。 */
+let mockCallableOptions: any;
 
 // メンテナンス中の判定 (firebase-functions/v2/https は同じファイルに解決される) が実物の HttpsError を使うため、
 // onCallGenkit だけを差し替える
 jest.mock("firebase-functions/https", () => ({
   ...jest.requireActual("firebase-functions/https"),
-  onCallGenkit: (_opts: any, flow: any) => flow,
+  onCallGenkit: (options: any, flow: any) => {
+    mockCallableOptions = options;
+    return flow;
+  },
 }));
 
 jest.mock("../utils/authPolicy", () => ({
@@ -70,10 +79,6 @@ jest.mock("../utils/authPolicy", () => ({
 const mockLoggerWarn = jest.fn();
 jest.mock("firebase-functions", () => ({
   logger: { info: jest.fn(), warn: mockLoggerWarn, error: jest.fn() },
-}));
-
-jest.mock("firebase-functions/params", () => ({
-  defineSecret: jest.fn(() => ({ value: () => "test-api-key" })),
 }));
 
 // DNS lookup のモック
@@ -181,6 +186,12 @@ function setupTransactionMock(
 }
 
 describe("generateShoppingListItemsFromURL", () => {
+  test("Claude の API キーの secret を読める設定で公開する", () => {
+    expect(mockCallableOptions.secrets).toContainEqual({
+      name: "ANTHROPIC_API_KEY",
+    });
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
     // デフォルト: メンテナンス中でない
@@ -220,7 +231,11 @@ describe("generateShoppingListItemsFromURL", () => {
     );
     expect(txSet).not.toHaveBeenCalled();
     expect(mockGenerate).toHaveBeenCalledWith(
-      expect.objectContaining({ model: "googleai/gemini-3.1-flash-lite" })
+      expect.objectContaining({
+        model: "anthropic/claude-haiku-5-5",
+        config: { maxOutputTokens: 123 },
+        output: { schema: expect.anything() },
+      })
     );
   });
 
@@ -563,14 +578,14 @@ describe("generateShoppingListItemsFromURL", () => {
       data: { urlRecognitionCount: 0 },
     });
 
-    mockGenerate.mockRejectedValue(new Error("Gemini API error"));
+    mockGenerate.mockRejectedValue(new Error("Claude API error"));
 
     const result = await capturedFlowFn({
       url: "https://example.com/recipe",
     });
 
     expect(result.result).toBe("NG");
-    expect(result.error.message).toBe("Gemini API error");
+    expect(result.error.message).toBe("Claude API error");
   });
 
   test("正常系: 返却アイテムの空文字除去・文字数上限・件数上限が適用される", async () => {
@@ -639,7 +654,7 @@ describe("generateShoppingListItemsFromURL", () => {
     expect(singleCallback).toHaveBeenCalledWith(null, "93.184.216.34", 4);
   });
 
-  test("メンテナンス中は unavailable のエラーで断り、Gemini を呼ばず利用回数も数えない", async () => {
+  test("メンテナンス中は unavailable のエラーで断り、Claude を呼ばず利用回数も数えない", async () => {
     mockCurrentContext.mockReturnValue({ auth: { uid: "user-1" } });
     mockReadMaintenanceState.mockResolvedValue(IN_MAINTENANCE_WITH_BUTTON_JSON);
 
@@ -651,7 +666,7 @@ describe("generateShoppingListItemsFromURL", () => {
     expect(mockRunTransaction).toHaveBeenCalledTimes(0);
   });
 
-  test("メンテナンスが終わると、Gemini を呼ぶ処理に戻る", async () => {
+  test("メンテナンスが終わると、Claude を呼ぶ処理に戻る", async () => {
     mockCurrentContext.mockReturnValue({ auth: { uid: "user-1" } });
     mockReadMaintenanceState.mockResolvedValueOnce(IN_MAINTENANCE_WITH_BUTTON_JSON);
     await expect(capturedFlowFn({ url: "https://example.com/recipe" })).rejects.toMatchObject({
