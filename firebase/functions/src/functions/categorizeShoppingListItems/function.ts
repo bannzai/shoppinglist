@@ -7,7 +7,7 @@ import {
   ai,
   anthropicAPIKey,
   claudeGenerationConfig,
-  claudeModelName,
+  textModelName,
 } from "../utils/genkit";
 import { currentAuthUID } from "../utils/currentAuthUID";
 import {
@@ -24,8 +24,8 @@ import {
 import { DataResponseSchema, ErrorResponseSchema } from "../../entity/response";
 import { UserAIUsageData } from "../../entity/ai_usage";
 
-/** カテゴリ分けに使うモデル。環境変数で切り替え可能。既定値の根拠は claudeModelName のコメント。 */
-const categorizeModel = process.env.CATEGORIZE_MODEL ?? claudeModelName;
+/** カテゴリ分けに使うモデル。環境変数で切り替え可能。既定値の根拠は textModelName のコメント。 */
+const categorizeModel = process.env.CATEGORIZE_MODEL ?? textModelName;
 
 /** 1リクエストで分類できる最大アイテム数。 */
 const maxItems = 100;

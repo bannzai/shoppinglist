@@ -41,7 +41,7 @@ const ResponseSchema = z.union([
 const maxImageBytes = 7_500_000;
 
 /**
- * 写真の読み取りに使うモデル。手書きの字の読み取りは claudeModelName より正確。
+ * 写真の読み取りに使うモデル。手書きの字の読み取りは textModelName より正確。
  * 選定の根拠は documents/adr/0036-use-claude-haiku-for-ai-functions.md。
  */
 const imageRecognitionModel = "anthropic/claude-sonnet-5-6";

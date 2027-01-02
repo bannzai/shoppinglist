@@ -9,7 +9,7 @@ export const anthropicAPIKey = defineSecret("ANTHROPIC_API_KEY");
  * URL の読み取りとカテゴリ分けに使うモデル。
  * 選定の根拠は documents/adr/0036-use-claude-haiku-for-ai-functions.md。
  */
-export const claudeModelName = "anthropic/claude-haiku-5-5";
+export const textModelName = "anthropic/claude-haiku-5-5";
 
 /** Claude を呼ぶ時の生成の設定。 */
 export const claudeGenerationConfig = {

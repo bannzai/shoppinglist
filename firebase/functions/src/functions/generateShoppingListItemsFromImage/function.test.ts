@@ -84,10 +84,10 @@ jest.mock("../utils/genkit", () => ({
   anthropicAPIKey: { name: "ANTHROPIC_API_KEY" },
 }));
 
-// メンテナンス中の判定 (firebase-functions/v2/https は同じファイルに解決される) が実物の HttpsError を使うため、
 /** onCallGenkit に渡された、Function の公開の設定。 */
 let mockCallableOptions: any;
 
+// メンテナンス中の判定 (firebase-functions/v2/https は同じファイルに解決される) が実物の HttpsError を使うため、
 // onCallGenkit だけを差し替える
 jest.mock("firebase-functions/https", () => ({
   ...jest.requireActual("firebase-functions/https"),

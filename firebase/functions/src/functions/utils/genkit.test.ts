@@ -30,10 +30,10 @@ describe("utils/genkit", () => {
 
   test("既定のモデルがプラグインの構造化出力に対応するモデルとして登録されている", async () => {
     process.env.ANTHROPIC_API_KEY = "test-api-key";
-    const { ai, claudeModelName } = require("./genkit");
+    const { ai, textModelName } = require("./genkit");
 
     expect(
-      (await ai.registry.lookupAction(`/model/${claudeModelName}`)).__action
+      (await ai.registry.lookupAction(`/model/${textModelName}`)).__action
         .metadata.model.supports.constrained
     ).toBe("all");
   });
@@ -55,10 +55,10 @@ describe("utils/genkit", () => {
         { headers: { "content-type": "application/json" } }
       )
     );
-    const { ai, claudeModelName, claudeGenerationConfig } = require("./genkit");
+    const { ai, textModelName, claudeGenerationConfig } = require("./genkit");
 
     await ai.generate({
-      model: claudeModelName,
+      model: textModelName,
       config: claudeGenerationConfig,
       prompt: "test",
     });

@@ -57,15 +57,15 @@ jest.mock("../utils/genkit", () => ({
     currentContext: mockCurrentContext,
     generate: (...args: unknown[]) => mockGenerate(...args),
   },
-  claudeModelName: "anthropic/claude-haiku-5-5",
+  textModelName: "anthropic/claude-haiku-5-5",
   claudeGenerationConfig: { maxOutputTokens: 123 },
   anthropicAPIKey: { name: "ANTHROPIC_API_KEY" },
 }));
 
-// メンテナンス中の判定 (firebase-functions/v2/https は同じファイルに解決される) が実物の HttpsError を使うため、
 /** onCallGenkit に渡された、Function の公開の設定。 */
 let mockCallableOptions: any;
 
+// メンテナンス中の判定 (firebase-functions/v2/https は同じファイルに解決される) が実物の HttpsError を使うため、
 // onCallGenkit だけを差し替える
 jest.mock("firebase-functions/https", () => ({
   ...jest.requireActual("firebase-functions/https"),

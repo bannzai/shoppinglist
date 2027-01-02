@@ -7,7 +7,7 @@ import {
   ai,
   anthropicAPIKey,
   claudeGenerationConfig,
-  claudeModelName,
+  textModelName,
 } from "../utils/genkit";
 import { currentAuthUID } from "../utils/currentAuthUID";
 import {
@@ -35,9 +35,9 @@ const ResponseSchema = z.union([
   ErrorResponseSchema,
 ]);
 
-/** URL解析に使うモデル。環境変数で切り替え可能。既定値の根拠は claudeModelName のコメント。 */
+/** URL解析に使うモデル。環境変数で切り替え可能。既定値の根拠は textModelName のコメント。 */
 const urlRecognitionModel =
-  process.env.URL_RECOGNITION_MODEL ?? claudeModelName;
+  process.env.URL_RECOGNITION_MODEL ?? textModelName;
 
 /** URLの最大文字数。 */
 const maxURLLength = 2048;
